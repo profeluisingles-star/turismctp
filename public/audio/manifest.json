@@ -1,0 +1,107 @@
+{
+  "d": {
+    "Hotel": [
+      "/audio/d/hotel_0.mp3",
+      "/audio/d/hotel_1.mp3",
+      "/audio/d/hotel_2.mp3",
+      "/audio/d/hotel_3.mp3",
+      "/audio/d/hotel_4.mp3",
+      "/audio/d/hotel_5.mp3",
+      "/audio/d/hotel_6.mp3"
+    ],
+    "Restaurant": [
+      "/audio/d/restaurant_0.mp3",
+      "/audio/d/restaurant_1.mp3",
+      "/audio/d/restaurant_2.mp3",
+      "/audio/d/restaurant_3.mp3",
+      "/audio/d/restaurant_4.mp3",
+      "/audio/d/restaurant_5.mp3",
+      "/audio/d/restaurant_6.mp3"
+    ],
+    "Travel agency": [
+      "/audio/d/travel_agency_0.mp3",
+      "/audio/d/travel_agency_1.mp3",
+      "/audio/d/travel_agency_2.mp3",
+      "/audio/d/travel_agency_3.mp3",
+      "/audio/d/travel_agency_4.mp3",
+      "/audio/d/travel_agency_5.mp3",
+      "/audio/d/travel_agency_6.mp3"
+    ]
+  },
+  "w": {
+    "Hotel": {
+      "0": "/audio/w/hotel_0.mp3",
+      "1": "/audio/w/hotel_1.mp3",
+      "2": "/audio/w/hotel_2.mp3",
+      "3": "/audio/w/hotel_3.mp3",
+      "4": "/audio/w/hotel_4.mp3",
+      "5": "/audio/w/hotel_5.mp3",
+      "6": "/audio/w/hotel_6.mp3",
+      "7": "/audio/w/hotel_7.mp3",
+      "8": "/audio/w/hotel_8.mp3",
+      "9": "/audio/w/hotel_9.mp3",
+      "10": "/audio/w/hotel_10.mp3",
+      "11": "/audio/w/hotel_11.mp3",
+      "12": "/audio/w/hotel_12.mp3",
+      "13": "/audio/w/hotel_13.mp3"
+    },
+    "Restaurant": {
+      "0": "/audio/w/restaurant_0.mp3",
+      "1": "/audio/w/restaurant_1.mp3",
+      "2": "/audio/w/restaurant_2.mp3",
+      "3": "/audio/w/restaurant_3.mp3",
+      "4": "/audio/w/restaurant_4.mp3",
+      "5": "/audio/w/restaurant_5.mp3",
+      "6": "/audio/w/restaurant_6.mp3",
+      "7": "/audio/w/restaurant_7.mp3",
+      "8": "/audio/w/restaurant_8.mp3",
+      "9": "/audio/w/restaurant_9.mp3",
+      "10": "/audio/w/restaurant_10.mp3",
+      "11": "/audio/w/restaurant_11.mp3"
+    },
+    "Travel": {
+      "0": "/audio/w/travel_0.mp3",
+      "1": "/audio/w/travel_1.mp3",
+      "2": "/audio/w/travel_2.mp3",
+      "3": "/audio/w/travel_3.mp3",
+      "4": "/audio/w/travel_4.mp3",
+      "5": "/audio/w/travel_5.mp3",
+      "6": "/audio/w/travel_6.mp3",
+      "7": "/audio/w/travel_7.mp3",
+      "8": "/audio/w/travel_8.mp3",
+      "9": "/audio/w/travel_9.mp3",
+      "10": "/audio/w/travel_10.mp3",
+      "11": "/audio/w/travel_11.mp3",
+      "12": "/audio/w/travel_12.mp3"
+    }
+  },
+  "e": [
+    "/audio/e/expr_0.mp3",
+    "/audio/e/expr_1.mp3",
+    "/audio/e/expr_2.mp3",
+    "/audio/e/expr_3.mp3",
+    "/audio/e/expr_4.mp3",
+    "/audio/e/expr_5.mp3"
+  ],
+  "l": {
+    "A": "/audio/l/letter_a.mp3",
+    "C": "/audio/l/letter_c.mp3",
+    "D": "/audio/l/letter_d.mp3",
+    "E": "/audio/l/letter_e.mp3",
+    "G": "/audio/l/letter_g.mp3",
+    "H": "/audio/l/letter_h.mp3",
+    "I": "/audio/l/letter_i.mp3",
+    "J": "/audio/l/letter_j.mp3",
+    "L": "/audio/l/letter_l.mp3",
+    "M": "/audio/l/letter_m.mp3",
+    "N": "/audio/l/letter_n.mp3",
+    "Q": "/audio/l/letter_q.mp3",
+    "R": "/audio/l/letter_r.mp3",
+    "S": "/audio/l/letter_s.mp3",
+    "T": "/audio/l/letter_t.mp3",
+    "U": "/audio/l/letter_u.mp3",
+    "V": "/audio/l/letter_v.mp3",
+    "W": "/audio/l/letter_w.mp3",
+    "Z": "/audio/l/letter_z.mp3"
+  }
+}

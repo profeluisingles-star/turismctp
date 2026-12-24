@@ -1,0 +1,6 @@
+{
+  "name": "Tourism English Academy",
+  "description": "Interactive 4-hour English course for making hotel, restaurant, and tour reservations with studio audio, visual vocabulary, dialogues, simulations, and booking practice.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
