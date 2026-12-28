@@ -1113,7 +1113,7 @@ export default function App() {
       {/* Compact Active Audio Mini-Bar (only visible while loading, playing, or reporting an audio error) */}
       {(audioState.isPlaying || audioState.isLoading || audioState.error) && (
         <div
-          className={`no-print fixed right-4 bottom-20 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-2xl border px-4 py-2.5 text-white shadow-lg backdrop-blur-md lg:bottom-5 ${
+          className={`no-print fixed left-4 bottom-20 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-2xl border px-4 py-2.5 text-white shadow-lg backdrop-blur-md lg:bottom-5 ${
             audioState.error
               ? 'border-rose-400/40 bg-rose-950/95'
               : 'border-teal-700/30 bg-slate-900/95 dark:border-teal-400/30 dark:bg-emerald-950/95'

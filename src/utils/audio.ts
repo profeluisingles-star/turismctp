@@ -206,6 +206,14 @@ class AcademyAudioEngine {
         return { error: message };
       }
 
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.startsWith('audio/')) {
+        return {
+          error:
+            'El servidor de voz natural aún no está activo en Netlify. Revise GEMINI_API_KEY y vuelva a desplegar.',
+        };
+      }
+
       const blob = await res.blob();
       if (token !== this.runToken) return { aborted: true };
       const objectUrl = URL.createObjectURL(blob);
