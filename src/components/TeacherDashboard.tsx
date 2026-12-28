@@ -5,10 +5,13 @@ import {
   Copy,
   Download,
   FileText,
+  GraduationCap,
   KeyRound,
+  Layers,
   Lock,
   Plus,
   Printer,
+  RefreshCw,
   Trash2,
   Unlock,
   Upload,
@@ -23,6 +26,7 @@ import type { GradeLevel } from '../data/curriculum';
 import { GRADE_PLANS, INSTITUTION, MEP_DEFAULT_WEIGHTS } from '../data/curriculum';
 import { GRADE11_SUBTOPICS } from '../data/grade11SubtopicsU34';
 import { GRADE11_UNITS } from '../data/grade11UnitsData';
+import { GRADE12_SUBTOPICS } from '../data/grade12SubtopicsU3';
 import { GRADE12_UNITS } from '../data/grade12UnitsData';
 import { OFFICIAL_TOPIC_ALIGNMENTS } from '../data/officialMepPlans';
 import { UNIT1_SUBTOPIC_ORDER, UNIT1_SUBTOPICS } from '../data/unit1SubtopicsData';
@@ -38,9 +42,10 @@ import {
   downloadCsv,
   formatBreakWindow,
   formatPointWindow,
-  generateAccessCode16,
+  generateAccessCode5,
 } from '../utils/teacherStore';
 import { TeacherCalendarEditor } from './TeacherCalendarEditor';
+import { TeacherSecurityCard } from './TeacherSecurityCard';
 
 type TeacherTab = 'planificacion' | 'estudiantes' | 'evaluacion' | 'solucionario' | 'respaldo';
 
@@ -48,6 +53,9 @@ interface TeacherDashboardProps {
   state: TeacherState;
   onChange: (next: TeacherState) => void;
   onOpenStudySheets: (grade: GradeLevel) => void;
+  onOpenGrade?: (grade: GradeLevel) => void;
+  onOpenCenters?: () => void;
+  onLogout?: () => void;
 }
 
 const ACCOMMODATION_LABELS: Array<[keyof StudentAccommodations, string]> = [
@@ -60,7 +68,7 @@ const ACCOMMODATION_LABELS: Array<[keyof StudentAccommodations, string]> = [
   ['reducedDistractors', 'Reducción de distractores'],
 ];
 
-export function TeacherDashboard({ state, onChange, onOpenStudySheets }: TeacherDashboardProps) {
+export function TeacherDashboard({ state, onChange, onOpenStudySheets, onOpenGrade, onOpenCenters, onLogout }: TeacherDashboardProps) {
   const [tab, setTab] = useState<TeacherTab>('planificacion');
   const [newGroup, setNewGroup] = useState('');
   const [newStudentName, setNewStudentName] = useState('');
@@ -95,6 +103,30 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
     });
   };
 
+  const toggleActivityLock = (topicId: string) => {
+    onChange({
+      ...state,
+      lockedActivityIds: {
+        ...state.lockedActivityIds,
+        [topicId]: !state.lockedActivityIds[topicId],
+      },
+    });
+  };
+
+  const setUnitActivitiesLock = (topicIds: string[], locked: boolean) => {
+    const next = { ...state.lockedActivityIds };
+    for (const id of topicIds) {
+      next[id] = locked;
+    }
+    onChange({ ...state, lockedActivityIds: next });
+  };
+
+  const regenerateStudentCode = (id: string, name: string) => {
+    const nextCode = generateAccessCode5(state.students.map((s) => s.accessCode));
+    updateStudent(id, (s) => ({ ...s, accessCode: nextCode }));
+    setStatusNote(`Nueva clave generada para "${name}": ${nextCode}.`);
+  };
+
   const handleAddGroup = () => {
     const clean = newGroup.trim();
     if (!clean || state.groups.includes(clean)) return;
@@ -111,7 +143,7 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
       name,
       grade: newStudentGrade,
       group: newStudentGroup || state.groups[0] || '10-1',
-      accessCode: generateAccessCode16(),
+      accessCode: generateAccessCode5(state.students.map((s) => s.accessCode)),
       accommodations: createDefaultAccommodations(),
       grades: { cotidiano: 0, prueba: 0, proyecto: 0, tareas: 0, asistencia: 100 },
       attendance: [],
@@ -181,7 +213,7 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
         'Estudiante',
         'Nivel',
         'Grupo',
-        'Código 16 caracteres',
+        'Código 5 caracteres',
         `Cotidiano (${state.weights.cotidiano}%)`,
         `Prueba (${state.weights.prueba}%)`,
         `Proyecto (${state.weights.proyecto}%)`,
@@ -225,6 +257,8 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
         weights: parsed.weights,
         periods: Array.isArray(parsed.periods) && parsed.periods.length ? parsed.periods : state.periods,
         lockedUnitIds: parsed.lockedUnitIds ?? {},
+        lockedActivityIds: parsed.lockedActivityIds ?? {},
+        studentProgress: parsed.studentProgress ?? {},
         calendar: parsed.calendar
           ? {
               schoolYear: Number.isFinite(parsed.calendar.schoolYear)
@@ -281,6 +315,40 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
             Guardado local en este navegador (sin conexión externa activa)
           </span>
         </div>
+
+        {/* Teacher quick entry into 10th, 11th, or 12th Grade */}
+        {onOpenGrade && (
+          <div className="no-print mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {([10, 11, 12] as GradeLevel[]).map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => onOpenGrade(g)}
+                className="flex min-h-[48px] items-center justify-between gap-2 rounded-2xl border border-teal-600/30 bg-teal-50/70 px-4 text-left text-xs font-semibold text-teal-900 transition hover:border-teal-600 hover:bg-teal-100/70 dark:border-teal-500/30 dark:bg-teal-950/35 dark:text-teal-200"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <GraduationCap className="h-4 w-4 shrink-0" />
+                  <span>Entrar a {g}th Grade</span>
+                </span>
+                <span className="font-mono text-[10px] opacity-80">
+                  {g === 11 ? '40 h' : '90 h'}
+                </span>
+              </button>
+            ))}
+            {onOpenCenters && (
+              <button
+                type="button"
+                onClick={onOpenCenters}
+                className="flex min-h-[48px] items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-stone-50 px-4 text-left text-xs font-semibold text-slate-800 transition hover:border-teal-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Layers className="h-4 w-4 shrink-0" />
+                  <span>Recursos y Toolkit</span>
+                </span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Navigation tabs */}
         <div className="no-scrollbar mt-5 flex gap-2 overflow-x-auto pb-1">
@@ -391,34 +459,70 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
                             {u.title} ({u.titleEs})
                           </h3>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => toggleUnitLock(u.id)}
-                          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${
-                            locked
-                              ? 'border-amber-500 bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
-                              : 'border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'
-                          }`}
-                        >
-                          {locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-                          <span>{locked ? 'Bloqueada' : 'Activa'}</span>
-                        </button>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setUnitActivitiesLock(u.topics.map((t) => t.id), false)}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 text-[11px] font-semibold text-emerald-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-emerald-300"
+                          >
+                            <Unlock className="h-3 w-3" />
+                            <span>Activar temas</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setUnitActivitiesLock(u.topics.map((t) => t.id), true)}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 text-[11px] font-semibold text-amber-800 hover:border-amber-500 dark:border-slate-700 dark:bg-slate-900 dark:text-amber-300"
+                          >
+                            <Lock className="h-3 w-3" />
+                            <span>Bloquear temas</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleUnitLock(u.id)}
+                            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${
+                              locked
+                                ? 'border-amber-500 bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
+                                : 'border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'
+                            }`}
+                          >
+                            {locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                            <span>{locked ? 'Unidad bloqueada' : 'Unidad activa'}</span>
+                          </button>
+                        </div>
                       </div>
 
                       <div className="mt-3 grid gap-2 md:grid-cols-3">
                         {u.topics.map((t) => {
                           const official = OFFICIAL_TOPIC_ALIGNMENTS[t.id];
+                          const actLocked = Boolean(state.lockedActivityIds?.[t.id]);
                           return (
-                            <div key={t.id} className="rounded-xl bg-white p-3 text-xs dark:bg-[#111C1A]">
-                              <p className="font-semibold text-slate-900 dark:text-white">
-                                {t.number}. {t.title} ({t.hours} h)
-                              </p>
-                              {official && (
-                                <p className="mt-0.5 font-mono text-[11px] font-semibold text-teal-700 dark:text-teal-400">
-                                  {official.pacing} · {official.achievements.length} logros oficiales MEP
-                                </p>
-                              )}
-                              <p className="mt-1 text-slate-600 dark:text-slate-300">{t.learningOutcome}</p>
+                            <div key={t.id} className="flex flex-col justify-between rounded-xl bg-white p-3 text-xs dark:bg-[#111C1A]">
+                              <div>
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="font-semibold text-slate-900 dark:text-white">
+                                    {t.number}. {t.title} ({t.hours} h)
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleActivityLock(t.id)}
+                                    title={actLocked ? 'Activar esta actividad' : 'Bloquear esta actividad'}
+                                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold ${
+                                      actLocked
+                                        ? 'border-amber-400 bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
+                                        : 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                    }`}
+                                  >
+                                    {actLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                                    <span>{actLocked ? 'Bloq.' : 'Activa'}</span>
+                                  </button>
+                                </div>
+                                {official && (
+                                  <p className="mt-0.5 font-mono text-[11px] font-semibold text-teal-700 dark:text-teal-400">
+                                    {official.pacing} · {official.achievements.length} logros oficiales MEP
+                                  </p>
+                                )}
+                                <p className="mt-1 text-slate-600 dark:text-slate-300">{t.learningOutcome}</p>
+                              </div>
                               <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                                 Pre-Task → Task Rehearsal → Post-Task → Assessment
                               </p>
@@ -486,7 +590,7 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
             <form onSubmit={handleAddStudent} className="rounded-2xl border border-stone-200 bg-white p-5 dark:border-emerald-950/70 dark:bg-[#111C1A]">
               <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-slate-900 dark:text-white">
                 <UserPlus className="h-5 w-5 text-teal-700 dark:text-teal-400" />
-                <span>Registrar estudiante (genera código de 16 caracteres)</span>
+                <span>Registrar estudiante (genera código de 5 caracteres)</span>
               </h2>
               <div className="mt-3 grid gap-2 sm:grid-cols-3">
                 <input
@@ -524,14 +628,34 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
             </form>
           </div>
 
-          {/* Student List & Accommodations */}
+          {/* Student List, Progress & Accommodations */}
           <div className="space-y-3">
+            {state.students.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {state.students.length} estudiante(s) registrado(s) — avance sincronizado automáticamente al ingresar con su clave.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="no-print inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:border-teal-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>Imprimir tarjetas de clave</span>
+                </button>
+              </div>
+            )}
             {state.students.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-stone-300 bg-white/60 p-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[#111C1A]/60">
-                Aún no hay estudiantes registrados. Use el formulario de arriba para crear códigos de 16 caracteres y configurar adecuaciones.
+                Aún no hay estudiantes registrados. Use el formulario de arriba para crear códigos de 5 caracteres, ver su avance y configurar adecuaciones.
               </p>
             ) : (
-              state.students.map((s) => (
+              state.students.map((s) => {
+                const snap = state.studentProgress?.[s.id];
+                const completedActivities = snap ? Object.values(snap.done).filter(Boolean).length : 0;
+                const masteredTerms = snap ? Object.values(snap.masteredWords).filter(Boolean).length : 0;
+                const avg = calculateWeightedAverage(s.grades, state.weights);
+                return (
                 <article key={s.id} className="rounded-2xl border border-stone-200 bg-white p-5 dark:border-emerald-950/70 dark:bg-[#111C1A]">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
@@ -546,10 +670,18 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
                         <button
                           type="button"
                           onClick={() => copyAccessCode(s.accessCode, s.name)}
-                          className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 text-[11px] font-semibold text-slate-600 hover:border-teal-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          className="no-print inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 text-[11px] font-semibold text-slate-600 hover:border-teal-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                         >
                           <Copy className="h-3 w-3" />
                           <span>Copiar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => regenerateStudentCode(s.id, s.name)}
+                          className="no-print inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 text-[11px] font-semibold text-slate-600 hover:border-teal-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          <span>Nueva clave</span>
                         </button>
                       </div>
                     </div>
@@ -557,10 +689,31 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
                       type="button"
                       onClick={() => onChange({ ...state, students: state.students.filter((st) => st.id !== s.id) })}
                       aria-label={`Eliminar ${s.name}`}
-                      className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/50"
+                      className="no-print inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/50"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
+                  </div>
+
+                  {/* Student Advance Summary */}
+                  <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-stone-200/80 bg-stone-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50">
+                    <div>
+                      <p className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Actividades</p>
+                      <p className="font-mono text-sm font-bold text-teal-700 tabular-nums dark:text-teal-400">{completedActivities}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Vocab. dominado</p>
+                      <p className="font-mono text-sm font-bold text-teal-700 tabular-nums dark:text-teal-400">{masteredTerms}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Promedio MEP</p>
+                      <p className="font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-white">{avg}</p>
+                    </div>
+                    {snap?.updatedAt && (
+                      <p className="col-span-3 text-[10px] text-slate-500 dark:text-slate-400">
+                        Última actividad registrada: {new Date(snap.updatedAt).toLocaleString('es-CR')}
+                      </p>
+                    )}
                   </div>
 
                   <p className="mt-3 text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -591,7 +744,8 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
                     })}
                   </div>
                 </article>
-              ))
+                );
+              })
             )}
           </div>
         </section>
@@ -971,6 +1125,44 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
                 </div>
               ))}
 
+            {(keyGradeFilter === 'all' || keyGradeFilter === 12) &&
+              Object.values(GRADE12_SUBTOPICS).map((sub) => (
+                <div
+                  key={sub.id}
+                  className="rounded-2xl border border-stone-200 bg-white p-5 dark:border-emerald-950/70 dark:bg-[#111C1A]"
+                >
+                  <p className="text-[11px] font-semibold tracking-wider text-teal-700 uppercase dark:text-teal-400">
+                    12th Grade · Topic {sub.number} ({sub.hours} h)
+                  </p>
+                  <h2 className="mt-0.5 font-display text-lg font-semibold text-slate-900 dark:text-white">
+                    {sub.shortTitle}
+                  </h2>
+                  <ul className="mt-3 space-y-2 text-xs text-slate-700 dark:text-slate-300">
+                    {sub.quiz.map((q, i) => (
+                      <li key={q.id}>
+                        <strong>{i + 1}.</strong> {q.prompt} →{' '}
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                          {q.options[q.answerIndex]}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-4 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                    Simulaciones:
+                  </p>
+                  <ul className="mt-1 space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                    {sub.simulations.map((s, i) => (
+                      <li key={s.id}>
+                        <strong>{i + 1}. {s.context}:</strong>{' '}
+                        <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                          {s.options.find((o) => o.isCorrect)?.label}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+
             {extraUnitsList
               .filter((u) => keyGradeFilter === 'all' || u.grade === keyGradeFilter)
               .map((u) => (
@@ -1023,6 +1215,12 @@ export function TeacherDashboard({ state, onChange, onOpenStudySheets }: Teacher
       {/* TAB 5: Calendario Anual, Períodos y Respaldo */}
       {tab === 'respaldo' && (
         <section className="space-y-5">
+          {onLogout && (
+            <TeacherSecurityCard
+              onLogout={onLogout}
+              onNotify={(msg) => setStatusNote(msg)}
+            />
+          )}
           <TeacherCalendarEditor
             calendar={state.calendar}
             onChange={(calendar) => onChange({ ...state, calendar })}

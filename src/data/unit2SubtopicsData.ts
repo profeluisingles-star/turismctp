@@ -14,7 +14,16 @@ export type ExtendedSubtopicId =
   | 't14'
   | 't15'
   | 't16'
-  | 't17';
+  | 't17'
+  | 't18'
+  | 't19'
+  | 't20'
+  | 't21'
+  | 't22'
+  | 't23'
+  | 't24'
+  | 't25'
+  | 't26';
 
 export interface SubtopicLessonBlock {
   hoursLabel: string;
@@ -58,7 +67,16 @@ export interface SubtopicSim {
 export interface ExtendedSubtopicData {
   id: ExtendedSubtopicId;
   grade?: 10 | 11 | 12;
-  unitId: 'g10-u2' | 'g10-u3' | 'g11-u1' | 'g11-u2' | 'g11-u3' | 'g11-u4';
+  unitId:
+    | 'g10-u2'
+    | 'g10-u3'
+    | 'g11-u1'
+    | 'g11-u2'
+    | 'g11-u3'
+    | 'g11-u4'
+    | 'g12-u1'
+    | 'g12-u2'
+    | 'g12-u3';
   unitNumber: 1 | 2 | 3 | 4;
   prefix: string;
   number: string;

@@ -24,11 +24,13 @@ import { ImageWithFallback } from './ImageWithFallback';
 interface GradeViewProps {
   grade: GradeLevel;
   lockedUnitIds: Record<string, boolean>;
+  lockedActivityIds?: Record<string, boolean>;
   calendar?: AcademicCalendarConfig;
   onOpenUnit: (unitId: string) => void;
   onOpenUnit1Subtopic?: (subId: 't1' | 't2' | 't3') => void;
   onOpenG10Subtopic?: (subId: 't4' | 't5' | 't6' | 't7' | 't8' | 't9') => void;
   onOpenG11Subtopic?: (subId: 't10' | 't11' | 't12' | 't13' | 't14' | 't15' | 't16' | 't17') => void;
+  onOpenG12Subtopic?: (subId: 't18' | 't19' | 't20' | 't21' | 't22' | 't23' | 't24' | 't25' | 't26') => void;
   onOpenHtmlTopics: () => void;
   onOpenStudySheets: (grade: GradeLevel) => void;
   onOpenCapstone?: () => void;
@@ -37,11 +39,13 @@ interface GradeViewProps {
 export function GradeView({
   grade,
   lockedUnitIds,
+  lockedActivityIds = {},
   calendar,
   onOpenUnit,
   onOpenUnit1Subtopic,
   onOpenG10Subtopic,
   onOpenG11Subtopic,
+  onOpenG12Subtopic,
   onOpenHtmlTopics,
   onOpenStudySheets,
   onOpenCapstone,
@@ -259,7 +263,14 @@ export function GradeView({
                                 <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
                               )}
                             </button>
+                            {!isLocked && Boolean(lockedActivityIds[topic.id]) && (
+                              <span className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                                <Lock className="h-3 w-3" />
+                                <span>Bloqueada</span>
+                              </span>
+                            )}
                             {!isLocked &&
+                              !lockedActivityIds[topic.id] &&
                               unit.id === 'g10-u1' &&
                               onOpenUnit1Subtopic &&
                               (topic.id === 't1' || topic.id === 't2' || topic.id === 't3') && (
@@ -273,6 +284,7 @@ export function GradeView({
                                 </button>
                               )}
                             {!isLocked &&
+                              !lockedActivityIds[topic.id] &&
                               (unit.id === 'g10-u2' || unit.id === 'g10-u3') &&
                               onOpenG10Subtopic &&
                               (['t4', 't5', 't6', 't7', 't8', 't9'] as string[]).includes(topic.id) && (
@@ -288,6 +300,7 @@ export function GradeView({
                                 </button>
                               )}
                             {!isLocked &&
+                              !lockedActivityIds[topic.id] &&
                               unit.grade === 11 &&
                               onOpenG11Subtopic &&
                               (['t10', 't11', 't12', 't13', 't14', 't15', 't16', 't17'] as string[]).includes(topic.id) && (
@@ -302,6 +315,24 @@ export function GradeView({
                                 >
                                   <Play className="h-3 w-3 fill-current" />
                                   <span>5h Practice</span>
+                                </button>
+                              )}
+                            {!isLocked &&
+                              !lockedActivityIds[topic.id] &&
+                              unit.grade === 12 &&
+                              onOpenG12Subtopic &&
+                              (['t18', 't19', 't20', 't21', 't22', 't23', 't24', 't25', 't26'] as string[]).includes(topic.id) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenG12Subtopic(
+                                      topic.id as 't18' | 't19' | 't20' | 't21' | 't22' | 't23' | 't24' | 't25' | 't26'
+                                    )
+                                  }
+                                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl bg-teal-700 px-3 text-xs font-semibold text-white transition hover:bg-teal-800 dark:bg-teal-500 dark:text-slate-950"
+                                >
+                                  <Play className="h-3 w-3 fill-current" />
+                                  <span>10h Practice</span>
                                 </button>
                               )}
                           </div>

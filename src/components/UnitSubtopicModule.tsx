@@ -20,6 +20,7 @@ import { loadUnitSession, saveUnitSession } from '../utils/unitStateStore';
 import { ImageWithFallback } from './ImageWithFallback';
 import { UnitMemoryGame } from './shared/UnitMemoryGame';
 import { renderGrade11Lab } from './grade11/Grade11DedicatedLabs';
+import { renderGrade12Lab } from './grade12/Grade12DedicatedLabs';
 import { renderUnit23Lab } from './unit23/Unit23DedicatedLabs';
 
 type SubTab =
@@ -431,6 +432,8 @@ export function UnitSubtopicModule({
         <section>
           {gradeLevel === 11
             ? renderGrade11Lab(data.id, () => onMarkProgress(`${data.prefix}_lab`))
+            : gradeLevel === 12
+            ? renderGrade12Lab(data.id, () => onMarkProgress(`${data.prefix}_lab`))
             : renderUnit23Lab(data.id, () => onMarkProgress(`${data.prefix}_lab`))}
         </section>
       )}

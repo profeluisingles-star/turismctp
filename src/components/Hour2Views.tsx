@@ -105,7 +105,7 @@ export function LanguageView({ audioState }: LanguageViewProps) {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold tracking-wider text-teal-700 uppercase dark:text-teal-400">
-                    {expr.category} · {expr.audioUrl ? 'Studio audio' : 'Device voice'}
+                    {expr.category} · {expr.audioUrl ? 'Studio audio' : 'Natural voice'}
                   </p>
                   <p className="mt-1.5 font-display text-lg font-semibold leading-snug text-slate-900 dark:text-white">
                     {expr.en}

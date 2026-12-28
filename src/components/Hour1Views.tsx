@@ -224,7 +224,7 @@ export function VocabularyView({
                         {item.en}
                       </h3>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        {item.audioUrl ? 'Studio audio' : 'Device voice'}
+                        {item.audioUrl ? 'Studio audio' : 'Natural voice'}
                       </p>
                     </div>
 

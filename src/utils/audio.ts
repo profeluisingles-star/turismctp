@@ -1,25 +1,71 @@
 export type PlaybackRate = 0.75 | 1 | 1.15;
+export type NeuralVoiceName = 'Kore' | 'Puck' | 'Charon' | 'Fenrir' | 'Zephyr';
 
 export interface AudioState {
   isPlaying: boolean;
+  isLoading: boolean;
   activeId: string | null;
   label: string;
   rate: PlaybackRate;
-  mode: 'studio' | 'speech' | null;
+  mode: 'studio' | 'neural' | null;
+  error: string | null;
 }
 
 type Listener = (state: AudioState) => void;
 
+const MAX_CLIENT_CACHE = 80;
+
+function pickVoiceForLabel(label: string, explicitVoice?: NeuralVoiceName): NeuralVoiceName {
+  if (explicitVoice) return explicitVoice;
+  const normalized = label.trim().toLowerCase();
+  if (
+    /\b(carlos|david|john|mark|tom|alex|luis|mateo|daniel|robert|mr\.|waiter|chef|driver|guide|officer|captain|mechanic|bellboy|pilot|bartender|father|husband|brother|boy|man|host)\b/.test(
+      normalized
+    )
+  ) {
+    return 'Puck';
+  }
+  if (/\b(manager|director|inspector|supervisor|judge|auditor|professor)\b/.test(normalized)) {
+    return 'Charon';
+  }
+  if (/\b(guest|tourist|client|customer|visitor|traveler|passenger|caller)\b/.test(normalized)) {
+    return 'Zephyr';
+  }
+  return 'Kore';
+}
+
+function splitLongText(text: string, maxLen = 2200): string[] {
+  const clean = text.trim();
+  if (clean.length <= maxLen) return [clean];
+  const sentences = clean.match(/[^.!?]+[.!?]*\s*/g) || [clean];
+  const chunks: string[] = [];
+  let current = '';
+  for (const s of sentences) {
+    if ((current + s).length > maxLen && current) {
+      chunks.push(current.trim());
+      current = s;
+    } else {
+      current += s;
+    }
+  }
+  if (current.trim()) chunks.push(current.trim());
+  return chunks;
+}
+
 class AcademyAudioEngine {
   private audio: HTMLAudioElement;
   private runToken = 0;
+  private abortController: AbortController | null = null;
   private listeners = new Set<Listener>();
+  private urlCache = new Map<string, string>();
   private state: AudioState = {
     isPlaying: false,
+    isLoading: false,
     activeId: null,
     label: '',
     rate: 1,
     mode: null,
+    error: null,
   };
 
   constructor() {
@@ -46,6 +92,12 @@ class AcademyAudioEngine {
     }
   }
 
+  clearError(): void {
+    if (this.state.error) {
+      this.emit({ error: null });
+    }
+  }
+
   setRate(rate: PlaybackRate): void {
     this.audio.playbackRate = rate;
     this.emit({ rate });
@@ -53,31 +105,51 @@ class AcademyAudioEngine {
 
   stop(): void {
     this.runToken++;
+    if (this.abortController) {
+      this.abortController.abort();
+      this.abortController = null;
+    }
     try {
       this.audio.pause();
       this.audio.currentTime = 0;
     } catch {
       // Safe no-op
     }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    this.emit({
+      isPlaying: false,
+      isLoading: false,
+      activeId: null,
+      label: '',
+      mode: null,
+      error: null,
+    });
+  }
+
+  private getCachedUrl(key: string): string | null {
+    const url = this.urlCache.get(key);
+    if (!url) return null;
+    this.urlCache.delete(key);
+    this.urlCache.set(key, url);
+    return url;
+  }
+
+  private setCachedUrl(key: string, url: string): void {
+    const existing = this.urlCache.get(key);
+    if (existing) {
+      if (existing !== url) URL.revokeObjectURL(existing);
+      this.urlCache.delete(key);
     }
-    this.emit({ isPlaying: false, activeId: null, label: '', mode: null });
+    while (this.urlCache.size >= MAX_CLIENT_CACHE) {
+      const oldestKey = this.urlCache.keys().next().value;
+      if (!oldestKey) break;
+      const oldestUrl = this.urlCache.get(oldestKey);
+      if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+      this.urlCache.delete(oldestKey);
+    }
+    this.urlCache.set(key, url);
   }
 
-  private pickEnglishVoice(): SpeechSynthesisVoice | null {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
-    const voices = window.speechSynthesis.getVoices();
-    if (!voices.length) return null;
-    return (
-      voices.find((v) => v.lang === 'en-US' && /natural|samantha|google|aria|guy/i.test(v.name)) ||
-      voices.find((v) => v.lang.startsWith('en-US')) ||
-      voices.find((v) => v.lang.startsWith('en')) ||
-      null
-    );
-  }
-
-  private playMp3(url: string, token: number): Promise<boolean> {
+  private playAudioSrc(url: string, token: number): Promise<boolean> {
     return new Promise((resolve) => {
       if (token !== this.runToken) return resolve(false);
       this.audio.pause();
@@ -100,24 +172,84 @@ class AcademyAudioEngine {
     });
   }
 
-  private speakText(text: string, token: number): Promise<boolean> {
-    return new Promise((resolve) => {
-      if (token !== this.runToken) return resolve(false);
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        return resolve(false);
+  private async fetchNeuralAudioUrl(
+    text: string,
+    voice: NeuralVoiceName,
+    style: string,
+    token: number
+  ): Promise<{ url?: string; error?: string; aborted?: boolean }> {
+    const cacheKey = `${voice}|${style}|${text}`;
+    const cached = this.getCachedUrl(cacheKey);
+    if (cached) return { url: cached };
+
+    const controller = new AbortController();
+    this.abortController = controller;
+
+    try {
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voice, style }),
+        signal: controller.signal,
+      });
+
+      if (token !== this.runToken) return { aborted: true };
+
+      if (!res.ok) {
+        let message = 'No se pudo cargar la voz natural en este momento.';
+        try {
+          const data = (await res.json()) as { error?: string };
+          if (data?.error) message = data.error;
+        } catch {
+          // keep default message
+        }
+        return { error: message };
       }
 
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'en-US';
-      const voice = this.pickEnglishVoice();
-      if (voice) utter.voice = voice;
-      utter.rate = this.state.rate === 0.75 ? 0.76 : this.state.rate === 1.15 ? 1.1 : 0.96;
+      const blob = await res.blob();
+      if (token !== this.runToken) return { aborted: true };
+      const objectUrl = URL.createObjectURL(blob);
+      this.setCachedUrl(cacheKey, objectUrl);
+      return { url: objectUrl };
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError' || token !== this.runToken) {
+        return { aborted: true };
+      }
+      return { error: 'Sin conexión para cargar el audio con voz natural. Verifique su red.' };
+    } finally {
+      if (this.abortController === controller) {
+        this.abortController = null;
+      }
+    }
+  }
 
-      utter.onend = () => resolve(true);
-      utter.onerror = () => resolve(false);
-      window.speechSynthesis.speak(utter);
-    });
+  private async playNeuralText(
+    text: string,
+    label: string,
+    token: number,
+    voice?: NeuralVoiceName,
+    style?: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    const chosenVoice = pickVoiceForLabel(label, voice);
+    const chosenStyle =
+      style ||
+      'Warm, natural, clear English hospitality teacher speaking smoothly at a natural human pace';
+    const chunks = splitLongText(text);
+
+    for (let i = 0; i < chunks.length; i++) {
+      if (token !== this.runToken) return { ok: false };
+      this.emit({ isLoading: true, isPlaying: false, mode: 'neural', error: null });
+      const fetched = await this.fetchNeuralAudioUrl(chunks[i], chosenVoice, chosenStyle, token);
+      if (fetched.aborted || token !== this.runToken) return { ok: false };
+      if (!fetched.url) {
+        return { ok: false, error: fetched.error || 'No se pudo reproducir la voz natural.' };
+      }
+      this.emit({ isLoading: false, isPlaying: true, mode: 'neural', error: null });
+      const ok = await this.playAudioSrc(fetched.url, token);
+      if (!ok || token !== this.runToken) return { ok: false };
+    }
+
+    return { ok: true };
   }
 
   async playClip(options: {
@@ -125,30 +257,75 @@ class AcademyAudioEngine {
     label: string;
     url?: string;
     fallbackText: string;
+    voice?: NeuralVoiceName;
+    style?: string;
   }): Promise<void> {
     this.stop();
     const token = this.runToken;
 
     if (options.url) {
-      this.emit({ isPlaying: true, activeId: options.id, label: options.label, mode: 'studio' });
-      const ok = await this.playMp3(options.url, token);
+      this.emit({
+        isPlaying: true,
+        isLoading: false,
+        activeId: options.id,
+        label: options.label,
+        mode: 'studio',
+        error: null,
+      });
+      const ok = await this.playAudioSrc(options.url, token);
       if (token !== this.runToken) return;
       if (ok) {
-        this.emit({ isPlaying: false, activeId: null, label: '', mode: null });
+        this.emit({ isPlaying: false, isLoading: false, activeId: null, label: '', mode: null });
         return;
       }
     }
 
-    this.emit({ isPlaying: true, activeId: options.id, label: options.label, mode: 'speech' });
-    await this.speakText(options.fallbackText, token);
-    if (token === this.runToken) {
-      this.emit({ isPlaying: false, activeId: null, label: '', mode: null });
+    const cleanText = options.fallbackText.trim();
+    if (!cleanText) {
+      this.emit({ isPlaying: false, isLoading: false, activeId: null, label: '', mode: null });
+      return;
     }
+
+    this.emit({
+      isPlaying: false,
+      isLoading: true,
+      activeId: options.id,
+      label: options.label,
+      mode: 'neural',
+      error: null,
+    });
+    const res = await this.playNeuralText(
+      cleanText,
+      options.label,
+      token,
+      options.voice,
+      options.style
+    );
+    if (token !== this.runToken) return;
+    if (res.error) {
+      this.emit({
+        isPlaying: false,
+        isLoading: false,
+        activeId: null,
+        label: options.label,
+        mode: 'neural',
+        error: res.error,
+      });
+      return;
+    }
+    this.emit({ isPlaying: false, isLoading: false, activeId: null, label: '', mode: null });
   }
 
   async playSequence(
-    items: Array<{ id: string; label: string; url?: string; fallbackText: string }>,
-    gapMs = 280,
+    items: Array<{
+      id: string;
+      label: string;
+      url?: string;
+      fallbackText: string;
+      voice?: NeuralVoiceName;
+      style?: string;
+    }>,
+    gapMs = 260,
     onStep?: (index: number) => void
   ): Promise<void> {
     this.stop();
@@ -158,16 +335,47 @@ class AcademyAudioEngine {
       if (token !== this.runToken) return;
       const item = items[i];
       onStep?.(i);
-      const mode: 'studio' | 'speech' = item.url ? 'studio' : 'speech';
-      this.emit({ isPlaying: true, activeId: item.id, label: item.label, mode });
 
       let ok = false;
       if (item.url) {
-        ok = await this.playMp3(item.url, token);
+        this.emit({
+          isPlaying: true,
+          isLoading: false,
+          activeId: item.id,
+          label: item.label,
+          mode: 'studio',
+          error: null,
+        });
+        ok = await this.playAudioSrc(item.url, token);
       }
       if (!ok && token === this.runToken) {
-        this.emit({ mode: 'speech' });
-        await this.speakText(item.fallbackText, token);
+        this.emit({
+          isPlaying: false,
+          isLoading: true,
+          activeId: item.id,
+          label: item.label,
+          mode: 'neural',
+          error: null,
+        });
+        const res = await this.playNeuralText(
+          item.fallbackText,
+          item.label,
+          token,
+          item.voice,
+          item.style
+        );
+        if (res.error && token === this.runToken) {
+          onStep?.(-1);
+          this.emit({
+            isPlaying: false,
+            isLoading: false,
+            activeId: null,
+            label: item.label,
+            mode: 'neural',
+            error: res.error,
+          });
+          return;
+        }
       }
 
       if (token !== this.runToken) return;
@@ -178,7 +386,7 @@ class AcademyAudioEngine {
 
     if (token === this.runToken) {
       onStep?.(-1);
-      this.emit({ isPlaying: false, activeId: null, label: '', mode: null });
+      this.emit({ isPlaying: false, isLoading: false, activeId: null, label: '', mode: null });
     }
   }
 
@@ -192,7 +400,8 @@ class AcademyAudioEngine {
       id: `${idPrefix}-${idx}`,
       label: `Spelling ${word} (${ch})`,
       url: letterAudioMap[ch],
-      fallbackText: ch.toLowerCase(),
+      fallbackText: `The letter ${ch}`,
+      style: 'Clear, slow, friendly English teacher pronouncing one letter',
     }));
     await this.playSequence(items, 420);
   }

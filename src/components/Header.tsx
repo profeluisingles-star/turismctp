@@ -1,4 +1,4 @@
-import { ShieldCheck } from 'lucide-react';
+import { LogOut, ShieldCheck } from 'lucide-react';
 import { INSTITUTION, type GradeLevel } from '../data/curriculum';
 
 export type AppView =
@@ -16,21 +16,34 @@ export type AppView =
 
 interface HeaderProps {
   view: AppView;
-  activeGrade: GradeLevel;
+  teacherAuthed: boolean;
+  studentGrade: GradeLevel | null;
   onGoHome: () => void;
   onOpenGrade: (grade: GradeLevel) => void;
   onOpenCenters: () => void;
   onOpenTeacher: () => void;
+  onLogoutAll: () => void;
 }
 
 export function Header({
   view,
-  activeGrade,
+  teacherAuthed,
+  studentGrade,
   onGoHome,
   onOpenGrade,
   onOpenCenters,
   onOpenTeacher,
+  onLogoutAll,
 }: HeaderProps) {
+  const isPortalLanding = view === 'home' && !teacherAuthed && !studentGrade;
+  const isInLevelView =
+    view === 'grade' ||
+    view === 'unit1' ||
+    view === 'unit2' ||
+    view === 'unit-module' ||
+    view === 'g10-capstone' ||
+    view === 'study-sheets';
+
   const navBtn = (active: boolean) =>
     `min-h-[40px] shrink-0 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium transition ${
       active
@@ -55,38 +68,72 @@ export function Header({
           <span>{INSTITUTION.name}</span>
         </button>
 
-        {/* Zone 2: Desktop Single-Line Navigation (5 items) */}
-        <nav className="hidden items-center gap-1 lg:flex" aria-label="Main navigation">
-          <button type="button" onClick={onGoHome} className={navBtn(view === 'home' || view === 'topics' || view === 'html-topic')}>
-            Home
-          </button>
-          <button type="button" onClick={() => onOpenGrade(10)} className={navBtn(((view === 'grade' || view === 'unit-module') && activeGrade === 10) || view === 'unit1' || view === 'unit2' || view === 'g10-capstone')}>
-            10th Grade
-          </button>
-          <button type="button" onClick={() => onOpenGrade(11)} className={navBtn((view === 'grade' || view === 'unit-module') && activeGrade === 11)}>
-            11th Grade
-          </button>
-          <button type="button" onClick={() => onOpenGrade(12)} className={navBtn((view === 'grade' || view === 'unit-module') && activeGrade === 12)}>
-            12th Grade
-          </button>
-          <button type="button" onClick={onOpenCenters} className={navBtn(view === 'centers')}>
-            Centers
-          </button>
-        </nav>
+        {/* Zone 2: Clean role-aware navigation (no grade level selector in the menu) */}
+        {!isPortalLanding && (
+          <nav className="hidden items-center gap-1 lg:flex" aria-label="Main navigation">
+            <button
+              type="button"
+              onClick={onGoHome}
+              className={navBtn(view === 'home' || view === 'topics' || view === 'html-topic')}
+            >
+              Inicio
+            </button>
+            {studentGrade && !teacherAuthed && (
+              <button
+                type="button"
+                onClick={() => onOpenGrade(studentGrade)}
+                className={navBtn(isInLevelView)}
+              >
+                Mi Nivel
+              </button>
+            )}
+            <button type="button" onClick={onOpenCenters} className={navBtn(view === 'centers')}>
+              Recursos
+            </button>
+          </nav>
+        )}
 
-        {/* Zone 3: Single Primary Action */}
-        <button
-          type="button"
-          onClick={onOpenTeacher}
-          className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 text-sm font-semibold transition active:scale-[0.98] ${
-            view === 'teacher'
-              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-              : 'bg-teal-700 text-white hover:bg-teal-800 dark:bg-teal-500 dark:text-slate-950 dark:hover:bg-teal-400'
-          }`}
-        >
-          <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Docente</span>
-        </button>
+        {/* Zone 3: Role action */}
+        <div className="flex items-center gap-2">
+          {teacherAuthed ? (
+            <>
+              <button
+                type="button"
+                onClick={onOpenTeacher}
+                className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs font-semibold transition sm:text-sm ${
+                  view === 'teacher'
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                    : 'bg-teal-700 text-white hover:bg-teal-800 dark:bg-teal-500 dark:text-slate-950'
+                }`}
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Panel Docente</span>
+              </button>
+              <button
+                type="button"
+                onClick={onLogoutAll}
+                aria-label="Cerrar sesión"
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-stone-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:border-rose-400 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Salir</span>
+              </button>
+            </>
+          ) : studentGrade ? (
+            <button
+              type="button"
+              onClick={onLogoutAll}
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-rose-400 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Salir</span>
+            </button>
+          ) : (
+            <span className="hidden text-xs font-semibold text-slate-500 sm:inline dark:text-slate-400">
+              {INSTITUTION.school}
+            </span>
+          )}
+        </div>
       </div>
     </header>
   );

@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
+  BookOpen,
   CheckCircle2,
   GraduationCap,
   Home,
+  Loader2,
   Moon,
   ShieldCheck,
   Square,
   Sun,
   Type,
   Volume2,
+  X,
 } from 'lucide-react';
 import { Grade10Capstone } from './components/Grade10Capstone';
 import { GradeView } from './components/GradeView';
@@ -32,12 +36,14 @@ import type { Unit1Selection } from './components/Unit1SubtopicHub';
 import { Unit1SubtopicModule } from './components/Unit1SubtopicModule';
 import { Unit2Module } from './components/Unit2Module';
 import { UnitSubtopicHub } from './components/UnitSubtopicHub';
+import { TeacherAuthGate } from './components/TeacherAuthGate';
 import { UnitSubtopicModule } from './components/UnitSubtopicModule';
 import { CheckpointCard } from './components/shared/CheckpointCard';
 import { HOUR_META, TAB_TO_HOUR } from './data/content';
 import type { GradeLevel } from './data/curriculum';
 import { GRADE11_SUBTOPICS, GRADE11_UNIT_SUBTOPIC_IDS } from './data/grade11SubtopicsU34';
 import { GRADE11_UNITS } from './data/grade11UnitsData';
+import { GRADE12_SUBTOPICS, GRADE12_UNIT_SUBTOPIC_IDS } from './data/grade12SubtopicsU3';
 import { GRADE12_UNITS } from './data/grade12UnitsData';
 import { UNIT1_SUBTOPICS } from './data/unit1SubtopicsData';
 import type { Unit1SubtopicId } from './data/unit1SubtopicsData';
@@ -55,6 +61,7 @@ import {
   loadProgress,
   saveProgress,
 } from './utils/storage';
+import { isTeacherSessionActive, setTeacherSessionActive } from './utils/teacherAuth';
 import type { StudentRecord, TeacherState } from './utils/teacherStore';
 import { loadTeacherState, saveTeacherState } from './utils/teacherStore';
 import type { ImportedHtmlTopic } from './utils/topicStore';
@@ -96,6 +103,8 @@ export default function App() {
   const [unit2Selection, setUnit2Selection] = useState<'hub' | 't4' | 't5' | 't6' | 'core'>('hub');
   const [unit3Selection, setUnit3Selection] = useState<'hub' | 't7' | 't8' | 't9' | 'core'>('hub');
   const [g11Selection, setG11Selection] = useState<'hub' | 't10' | 't11' | 't12' | 't13' | 't14' | 't15' | 't16' | 't17' | 'core'>('hub');
+  const [g12Selection, setG12Selection] = useState<'hub' | 't18' | 't19' | 't20' | 't21' | 't22' | 't23' | 't24' | 't25' | 't26' | 'core'>('hub');
+  const [teacherAuthed, setTeacherAuthed] = useState<boolean>(() => isTeacherSessionActive());
   const [activeStudentId, setActiveStudentId] = useState<string | null>(() => {
     try {
       return localStorage.getItem('tea_active_student_id');
@@ -129,19 +138,6 @@ export default function App() {
     () => teacherState.students.find((s) => s.id === activeStudentId) ?? null,
     [teacherState.students, activeStudentId]
   );
-  const masteredTotal = useMemo(
-    () => Object.values(progress.masteredWords).filter(Boolean).length,
-    [progress.masteredWords]
-  );
-  const activeUnitCount = useMemo(() => {
-    const unitPrefixes = ['g10-u3', 'g11-u1', 'g11-u2', 'g11-u3', 'g11-u4', 'g12-u1', 'g12-u2', 'g12-u3'];
-    let count = completedCount > 0 ? 1 : 0;
-    if (Object.keys(progress.done).some((k) => k.startsWith('u2_') && progress.done[k])) count += 1;
-    for (const prefix of unitPrefixes) {
-      if (Object.keys(progress.done).some((k) => k.startsWith(`${prefix}_`) && progress.done[k])) count += 1;
-    }
-    return count;
-  }, [completedCount, progress.done]);
 
   const completedHours = useMemo<Record<HourNumber, boolean>>(
     () => ({
@@ -178,11 +174,24 @@ export default function App() {
   }, [largeText]);
 
   const updateProgress = (updater: (prev: ProgressData) => ProgressData) => {
-    setProgress((prev) => {
-      const next = updater(prev);
-      saveProgress(next);
-      return next;
-    });
+    const next = updater(progress);
+    setProgress(next);
+    saveProgress(next);
+    if (activeStudentId) {
+      const updatedTeacher: TeacherState = {
+        ...teacherState,
+        studentProgress: {
+          ...teacherState.studentProgress,
+          [activeStudentId]: {
+            done: next.done,
+            masteredWords: next.masteredWords,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      };
+      setTeacherState(updatedTeacher);
+      saveTeacherState(updatedTeacher);
+    }
   };
 
   const updateTeacherState = (next: TeacherState) => {
@@ -237,6 +246,8 @@ export default function App() {
       setActiveUnitId(unitId);
       if (unitId === 'g11-u1' || unitId === 'g11-u2' || unitId === 'g11-u3' || unitId === 'g11-u4') {
         setG11Selection('hub');
+      } else if (unitId === 'g12-u1' || unitId === 'g12-u2' || unitId === 'g12-u3') {
+        setG12Selection('hub');
       }
       goToView('unit-module');
     }
@@ -270,6 +281,15 @@ export default function App() {
     setActiveGrade(11);
     setActiveUnitId(sub.unitId);
     setG11Selection(subId);
+    goToView('unit-module');
+  };
+
+  const openG12Subtopic = (subId: 't18' | 't19' | 't20' | 't21' | 't22' | 't23' | 't24' | 't25' | 't26') => {
+    audioEngine.stop();
+    const sub = GRADE12_SUBTOPICS[subId];
+    setActiveGrade(12);
+    setActiveUnitId(sub.unitId);
+    setG12Selection(subId);
     goToView('unit-module');
   };
 
@@ -389,14 +409,14 @@ export default function App() {
 
   const handleLoginCode = (rawCode: string): { ok: boolean; message: string } => {
     const normalized = rawCode.replace(/[^A-Z0-9]/gi, '').toUpperCase();
-    if (normalized.length < 8) {
-      return { ok: false, message: 'Please enter the full 16-character code from Mr. Picado.' };
+    if (normalized.length < 5) {
+      return { ok: false, message: 'Ingrese el código de 5 caracteres entregado por Mr. Picado.' };
     }
     const found = teacherState.students.find(
       (s) => s.accessCode.replace(/[^A-Z0-9]/gi, '').toUpperCase() === normalized
     );
     if (!found) {
-      return { ok: false, message: 'Code not found in this browser’s teacher roster.' };
+      return { ok: false, message: 'Código no encontrado en la lista de estudiantes de este navegador.' };
     }
     setActiveStudentId(found.id);
     setActiveGrade(found.grade);
@@ -406,7 +426,18 @@ export default function App() {
       // ignore
     }
     if (found.accommodations.largeText) setLargeText(true);
-    updateProgress((prev) => ({ ...prev, name: found.name }));
+    const savedSnap = teacherState.studentProgress?.[found.id];
+    setProgress((prev) => {
+      const next: ProgressData = {
+        ...prev,
+        name: found.name,
+        done: savedSnap ? savedSnap.done : {},
+        masteredWords: savedSnap ? savedSnap.masteredWords : {},
+      };
+      saveProgress(next);
+      return next;
+    });
+    goToView('grade');
     return { ok: true, message: `Signed in as ${found.name} (${found.grade}th Grade · ${found.group}).` };
   };
 
@@ -419,33 +450,35 @@ export default function App() {
     }
   };
 
+  const handleLogoutAll = () => {
+    setTeacherSessionActive(false);
+    setTeacherAuthed(false);
+    handleLogoutStudent();
+    goToView('home');
+  };
+
   return (
     <div className="min-h-screen bg-[#F6F5F0] text-slate-900 transition-colors dark:bg-[#0B1211] dark:text-slate-100">
       <Header
         view={view}
-        activeGrade={activeGrade}
+        teacherAuthed={teacherAuthed}
+        studentGrade={activeStudent?.grade ?? null}
         onGoHome={() => goToView('home')}
         onOpenGrade={openGrade}
         onOpenCenters={() => goToView('centers')}
         onOpenTeacher={() => goToView('teacher')}
+        onLogoutAll={handleLogoutAll}
       />
 
       <main className="mx-auto max-w-6xl px-4 pt-5 pb-10 sm:px-6 lg:pb-12">
         {view === 'home' && (
           <HomeHub
-            unit1Completed={completedCount}
-            unit1Total={totalSteps}
-            importedCount={importedTopics.length}
-            masteredTotal={masteredTotal}
-            activeUnitCount={activeUnitCount}
             activeStudent={activeStudent}
+            teacherAuthed={teacherAuthed}
             onLoginCode={handleLoginCode}
             onLogoutStudent={handleLogoutStudent}
             onOpenGrade={openGrade}
-            onOpenUnit1={() => goToView('unit1')}
-            onOpenUnit2={() => goToView('unit2')}
-            onOpenHtmlTopics={() => goToView('topics')}
-            onOpenCenters={() => goToView('centers')}
+            onOpenTeacher={() => goToView('teacher')}
           />
         )}
 
@@ -453,11 +486,13 @@ export default function App() {
           <GradeView
             grade={activeGrade}
             lockedUnitIds={teacherState.lockedUnitIds}
+            lockedActivityIds={teacherState.lockedActivityIds}
             calendar={teacherState.calendar}
             onOpenUnit={openUnitById}
             onOpenUnit1Subtopic={openUnit1Subtopic}
             onOpenG10Subtopic={openG10Subtopic}
             onOpenG11Subtopic={openG11Subtopic}
+            onOpenG12Subtopic={openG12Subtopic}
             onOpenHtmlTopics={() => goToView('topics')}
             onOpenStudySheets={(g) => {
               setActiveGrade(g);
@@ -515,14 +550,29 @@ export default function App() {
         )}
 
         {view === 'teacher' && (
-          <TeacherDashboard
-            state={teacherState}
-            onChange={updateTeacherState}
-            onOpenStudySheets={(g) => {
-              setActiveGrade(g);
-              goToView('study-sheets');
-            }}
-          />
+          !teacherAuthed ? (
+            <TeacherAuthGate
+              onAuthenticated={() => {
+                setTeacherSessionActive(true);
+                setTeacherAuthed(true);
+              }}
+            />
+          ) : (
+            <TeacherDashboard
+              state={teacherState}
+              onChange={updateTeacherState}
+              onOpenStudySheets={(g) => {
+                setActiveGrade(g);
+                goToView('study-sheets');
+              }}
+              onOpenGrade={openGrade}
+              onOpenCenters={() => goToView('centers')}
+              onLogout={() => {
+                setTeacherSessionActive(false);
+                setTeacherAuthed(false);
+              }}
+            />
+          )
         )}
 
         {view === 'unit2' && unit2Selection === 'hub' && (
@@ -532,6 +582,7 @@ export default function App() {
             subtitle="Divided into three focused 10-hour sub-topics (Day 1: 4 h · Day 2: 4 h · Day 3: 2 h) aligned to the official MEP Annual Plan — plus your full interactive Fogón Tronadora menu & billing lab."
             subtopics={UNIT2_SUBTOPIC_ORDER.map((id) => UNIT2_SUBTOPICS[id])}
             doneFlags={progress.done}
+            lockedActivityIds={teacherState.lockedActivityIds}
             overviewPackTitle="Fogón Tronadora Menu, Billing & Reading Pack"
             overviewPackDescription="All 48 hospitality terms, 3 service dialogues, interactive menu cart with 10% service + 13% IVA, menu comparison table, reading, dictation, and 12-question quiz."
             onSelectSubtopic={(id) => {
@@ -591,6 +642,7 @@ export default function App() {
             subtitle="Divided into three focused 10-hour sub-topics (Day 1: 4 h · Day 2: 4 h · Day 3: 2 h) aligned to the official MEP Annual Plan — plus your full integrated Special Events pack."
             subtopics={UNIT3_SUBTOPIC_ORDER.map((id) => UNIT3_SUBTOPICS[id])}
             doneFlags={progress.done}
+            lockedActivityIds={teacherState.lockedActivityIds}
             overviewPackTitle="Special Events Integrated Pack (All Topics 7–9)"
             overviewPackDescription="42 event & tourism terms, 3 dialogues, coordinator checklist, 12-question quiz, 4 simulations, invitation writing task, and evidence report."
             onSelectSubtopic={(id) => {
@@ -642,6 +694,7 @@ export default function App() {
                 hoursBanner={`${g11Unit.hours} Curricular Hours · 2 Hours per Week`}
                 subtopics={subIds.map((id) => GRADE11_SUBTOPICS[id])}
                 doneFlags={progress.done}
+                lockedActivityIds={teacherState.lockedActivityIds}
                 overviewPackTitle={`${g11Unit.title} — Full Integrated Unit Pack`}
                 overviewPackDescription={g11Unit.summary}
                 onSelectSubtopic={(id) => {
@@ -686,10 +739,70 @@ export default function App() {
 
         {view === 'unit-module' &&
           activeUnitId &&
+          (activeUnitId === 'g12-u1' || activeUnitId === 'g12-u2' || activeUnitId === 'g12-u3') &&
+          g12Selection === 'hub' && (() => {
+            const g12Unit = GRADE12_UNITS[activeUnitId];
+            const subIds = GRADE12_UNIT_SUBTOPIC_IDS[activeUnitId];
+            return (
+              <UnitSubtopicHub
+                unitLabel={`12th Grade · Unit ${g12Unit.unitNumber}`}
+                title={g12Unit.title}
+                subtitle={`Organized into ${subIds.length} focused 10-hour sub-topics matching your 4 hours/week schedule (Day 1: 4 h · Day 2: 4 h · Day 3: 2 h) — plus your preserved integrated unit pack.`}
+                backLabel="12th Grade"
+                hoursBanner={`${g12Unit.hours} Curricular Hours · 4 Hours per Week`}
+                subtopics={subIds.map((id) => GRADE12_SUBTOPICS[id])}
+                doneFlags={progress.done}
+                lockedActivityIds={teacherState.lockedActivityIds}
+                overviewPackTitle={`${g12Unit.title} — Full Integrated Unit Pack`}
+                overviewPackDescription={g12Unit.summary}
+                onSelectSubtopic={(id) => {
+                  if (id in GRADE12_SUBTOPICS) {
+                    audioEngine.stop();
+                    setG12Selection(id as 't18' | 't19' | 't20' | 't21' | 't22' | 't23' | 't24' | 't25' | 't26');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+                onOpenOverviewPack={() => {
+                  audioEngine.stop();
+                  setG12Selection('core');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onBackToGrade={() => openGrade(12)}
+              />
+            );
+          })()}
+
+        {view === 'unit-module' &&
+          activeUnitId &&
+          (activeUnitId === 'g12-u1' || activeUnitId === 'g12-u2' || activeUnitId === 'g12-u3') &&
+          g12Selection !== 'hub' &&
+          g12Selection !== 'core' &&
+          GRADE12_SUBTOPICS[g12Selection] && (
+            <UnitSubtopicModule
+              key={g12Selection}
+              data={GRADE12_SUBTOPICS[g12Selection]}
+              masteredWords={progress.masteredWords}
+              doneFlags={progress.done}
+              studentName={activeStudent?.name || progress.name || ''}
+              studentGroup={activeStudent?.group || ''}
+              onToggleMastered={handleToggleMastered}
+              onMarkProgress={markDone}
+              onBackToHub={() => {
+                audioEngine.stop();
+                setG12Selection('hub');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          )}
+
+        {view === 'unit-module' &&
+          activeUnitId &&
           EXTRA_INTERACTIVE_UNITS[activeUnitId] &&
           (activeUnitId !== 'g10-u3' || unit3Selection === 'core') &&
           (!(activeUnitId === 'g11-u1' || activeUnitId === 'g11-u2' || activeUnitId === 'g11-u3' || activeUnitId === 'g11-u4') ||
-            g11Selection === 'core') && (
+            g11Selection === 'core') &&
+          (!(activeUnitId === 'g12-u1' || activeUnitId === 'g12-u2' || activeUnitId === 'g12-u3') ||
+            g12Selection === 'core') && (
             <InteractiveUnitModule
               key={activeUnitId}
               unit={EXTRA_INTERACTIVE_UNITS[activeUnitId]}
@@ -708,6 +821,10 @@ export default function App() {
                   audioEngine.stop();
                   setG11Selection('hub');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else if (activeUnitId === 'g12-u1' || activeUnitId === 'g12-u2' || activeUnitId === 'g12-u3') {
+                  audioEngine.stop();
+                  setG12Selection('hub');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 } else {
                   openGrade(EXTRA_INTERACTIVE_UNITS[activeUnitId].grade);
                 }
@@ -718,6 +835,7 @@ export default function App() {
         {view === 'unit1' && unit1Selection === 'hub' && (
           <Unit1SubtopicHub
             doneFlags={progress.done}
+            lockedActivityIds={teacherState.lockedActivityIds}
             onSelect={(target) => {
               audioEngine.stop();
               setUnit1Selection(target);
@@ -992,80 +1110,136 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Compact Active Audio Mini-Bar (only visible while playing) */}
-      {audioState.isPlaying && (
-        <div className="no-print fixed right-4 bottom-20 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-2xl border border-teal-700/30 bg-slate-900/95 px-4 py-2.5 text-white shadow-lg backdrop-blur-md lg:bottom-5 dark:border-teal-400/30 dark:bg-emerald-950/95">
-          <Volume2 className="h-4 w-4 shrink-0 text-teal-400" aria-hidden="true" />
+      {/* Compact Active Audio Mini-Bar (only visible while loading, playing, or reporting an audio error) */}
+      {(audioState.isPlaying || audioState.isLoading || audioState.error) && (
+        <div
+          className={`no-print fixed right-4 bottom-20 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-2xl border px-4 py-2.5 text-white shadow-lg backdrop-blur-md lg:bottom-5 ${
+            audioState.error
+              ? 'border-rose-400/40 bg-rose-950/95'
+              : 'border-teal-700/30 bg-slate-900/95 dark:border-teal-400/30 dark:bg-emerald-950/95'
+          }`}
+        >
+          {audioState.error ? (
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
+          ) : audioState.isLoading ? (
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-teal-400" aria-hidden="true" />
+          ) : (
+            <Volume2 className="h-4 w-4 shrink-0 text-teal-400" aria-hidden="true" />
+          )}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold">{audioState.label}</p>
+            <p className="truncate text-xs font-semibold">
+              {audioState.error ? 'Audio con voz natural no disponible' : audioState.label}
+            </p>
             <p className="text-[11px] text-stone-300">
-              {audioState.mode === 'studio' ? 'Studio audio' : 'Device voice'} · {audioState.rate}×
+              {audioState.error
+                ? audioState.error
+                : audioState.isLoading
+                ? 'Preparando voz natural humana…'
+                : `${audioState.mode === 'studio' ? 'Audio de estudio' : 'Voz natural humana'} · ${audioState.rate}×`}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => audioEngine.stop()}
-            aria-label="Stop audio"
-            className="inline-flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-xl bg-white/15 text-white transition hover:bg-white/25"
-          >
-            <Square className="h-3.5 w-3.5 fill-current" />
-          </button>
+          {audioState.error ? (
+            <button
+              type="button"
+              onClick={() => audioEngine.clearError()}
+              aria-label="Cerrar aviso de audio"
+              className="inline-flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-xl bg-white/15 text-white transition hover:bg-white/25"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => audioEngine.stop()}
+              aria-label="Stop audio"
+              className="inline-flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-xl bg-white/15 text-white transition hover:bg-white/25"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+            </button>
+          )}
         </div>
       )}
 
-      {/* Mobile Fixed Bottom Navigation (5 thumb-friendly items, <= 15% combined sticky height) */}
-      <nav
-        className="no-print pb-safe fixed right-0 bottom-0 left-0 z-30 border-t border-stone-200/90 bg-[#F6F5F0]/95 backdrop-blur-md lg:hidden dark:border-emerald-950/80 dark:bg-[#0B1211]/95"
-        aria-label="Mobile navigation"
-      >
-        <div className="grid h-16 grid-cols-5 items-center">
-          <button
-            type="button"
-            onClick={() => goToView('home')}
-            className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition ${
-              view === 'home' || view === 'topics' || view === 'html-topic' || view === 'centers'
-                ? 'text-teal-700 dark:text-teal-400'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            <Home className="h-5 w-5" aria-hidden="true" />
-            <span>Home</span>
-          </button>
+      {/* Mobile Fixed Bottom Navigation (no grade selector; hidden on unauthenticated Home portal) */}
+      {!(view === 'home' && !teacherAuthed && !activeStudent) && (
+        <nav
+          className="no-print pb-safe fixed right-0 bottom-0 left-0 z-30 border-t border-stone-200/90 bg-[#F6F5F0]/95 backdrop-blur-md lg:hidden dark:border-emerald-950/80 dark:bg-[#0B1211]/95"
+          aria-label="Mobile navigation"
+        >
+          <div className="grid h-16 grid-cols-3 items-center">
+            <button
+              type="button"
+              onClick={() => goToView('home')}
+              className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition ${
+                view === 'home' || view === 'topics' || view === 'html-topic'
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Home className="h-5 w-5" aria-hidden="true" />
+              <span>Inicio</span>
+            </button>
 
-          {([10, 11, 12] as GradeLevel[]).map((g) => {
-            const active =
-              ((view === 'grade' || view === 'unit-module') && activeGrade === g) ||
-              (g === 10 && (view === 'unit1' || view === 'unit2' || view === 'g10-capstone'));
-            return (
+            {activeStudent && !teacherAuthed && (
               <button
-                key={g}
                 type="button"
-                onClick={() => openGrade(g)}
+                onClick={() => openGrade(activeStudent.grade)}
                 className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition ${
-                  active ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500 dark:text-slate-400'
+                  view === 'grade' ||
+                  view === 'unit1' ||
+                  view === 'unit2' ||
+                  view === 'unit-module' ||
+                  view === 'g10-capstone' ||
+                  view === 'study-sheets'
+                    ? 'text-teal-700 dark:text-teal-400'
+                    : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 <GraduationCap className="h-5 w-5" aria-hidden="true" />
-                <span>{g}th</span>
-                {active && (
+                <span>Mi Nivel</span>
+                {(view === 'grade' ||
+                  view === 'unit1' ||
+                  view === 'unit2' ||
+                  view === 'unit-module' ||
+                  view === 'g10-capstone' ||
+                  view === 'study-sheets') && (
                   <span className="absolute top-0 h-0.5 w-7 rounded-full bg-teal-700 dark:bg-teal-400" />
                 )}
               </button>
-            );
-          })}
+            )}
 
-          <button
-            type="button"
-            onClick={() => goToView('teacher')}
-            className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition ${
-              view === 'teacher' ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-            <span>Docente</span>
-          </button>
-        </div>
-      </nav>
+            <button
+              type="button"
+              onClick={() => goToView('centers')}
+              className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition ${
+                view === 'centers' ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <BookOpen className="h-5 w-5" aria-hidden="true" />
+              <span>Recursos</span>
+              {view === 'centers' && (
+                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-teal-700 dark:bg-teal-400" />
+              )}
+            </button>
+
+            {(teacherAuthed || !activeStudent) && (
+              <button
+                type="button"
+                onClick={() => goToView('teacher')}
+                className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition ${
+                  view === 'teacher' ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                <span>Docente</span>
+                {view === 'teacher' && (
+                  <span className="absolute top-0 h-0.5 w-7 rounded-full bg-teal-700 dark:bg-teal-400" />
+                )}
+              </button>
+            )}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

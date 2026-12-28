@@ -15,12 +15,18 @@ import {
 } from 'lucide-react';
 import { VOCABULARY } from '../data/content';
 import { BIBLIOGRAPHIC_MATRIX } from '../data/curriculum';
+import { GRADE11_SUBTOPICS } from '../data/grade11SubtopicsU34';
 import { GRADE11_UNITS } from '../data/grade11UnitsData';
+import { GRADE12_SUBTOPICS } from '../data/grade12SubtopicsU3';
 import { GRADE12_UNITS } from '../data/grade12UnitsData';
+import { UNIT1_SUBTOPICS } from '../data/unit1SubtopicsData';
 import { UNIT2_VOCAB } from '../data/unit2Data';
+import { UNIT2_SUBTOPICS } from '../data/unit2SubtopicsData';
 import { UNIT3_GRADE10 } from '../data/unit3Grade10Data';
+import { UNIT3_SUBTOPICS } from '../data/unit3SubtopicsData';
 import { audioEngine } from '../utils/audio';
 import { downloadCsv } from '../utils/teacherStore';
+import { TourismToolkitSection } from './TourismToolkitSection';
 
 interface GlossaryRow {
   id: string;
@@ -61,6 +67,51 @@ const ALL_GLOSSARY: GlossaryRow[] = [
       es: v.es,
       grade: '11th' as const,
       unitLabel: `U${u.unitNumber} · ${u.title}`,
+    }))
+  ),
+  ...Object.values(UNIT1_SUBTOPICS).flatMap((sub) =>
+    sub.vocab.map((v) => ({
+      id: `sub-${sub.id}-${v.id}`,
+      en: v.en,
+      es: v.es,
+      grade: '10th' as const,
+      unitLabel: `Topic 1.${sub.number} · ${sub.shortTitle}`,
+    }))
+  ),
+  ...Object.values(UNIT2_SUBTOPICS).flatMap((sub) =>
+    sub.vocab.map((v) => ({
+      id: `sub-${sub.id}-${v.id}`,
+      en: v.en,
+      es: v.es,
+      grade: '10th' as const,
+      unitLabel: `Topic ${sub.number} · ${sub.shortTitle}`,
+    }))
+  ),
+  ...Object.values(UNIT3_SUBTOPICS).flatMap((sub) =>
+    sub.vocab.map((v) => ({
+      id: `sub-${sub.id}-${v.id}`,
+      en: v.en,
+      es: v.es,
+      grade: '10th' as const,
+      unitLabel: `Topic ${sub.number} · ${sub.shortTitle}`,
+    }))
+  ),
+  ...Object.values(GRADE11_SUBTOPICS).flatMap((sub) =>
+    sub.vocab.map((v) => ({
+      id: `sub-${sub.id}-${v.id}`,
+      en: v.en,
+      es: v.es,
+      grade: '11th' as const,
+      unitLabel: `Topic ${sub.number} · ${sub.shortTitle}`,
+    }))
+  ),
+  ...Object.values(GRADE12_SUBTOPICS).flatMap((sub) =>
+    sub.vocab.map((v) => ({
+      id: `sub-${sub.id}-${v.id}`,
+      en: v.en,
+      es: v.es,
+      grade: '12th' as const,
+      unitLabel: `Topic ${sub.number} · ${sub.shortTitle}`,
     }))
   ),
   ...Object.values(GRADE12_UNITS).flatMap((u) =>
@@ -257,6 +308,9 @@ export function CentersView({ onLaunchUnit1Tab, onLaunchUnit2, onOpenUnit }: Cen
           </p>
         )}
       </section>
+
+      {/* Complementary Tourism English Toolkit */}
+      <TourismToolkitSection />
 
       {/* Verified Bibliographic Matrix */}
       <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-xs sm:p-7 dark:border-emerald-950/70 dark:bg-[#111C1A]">

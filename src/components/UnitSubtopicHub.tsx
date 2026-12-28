@@ -1,4 +1,4 @@
-import { ArrowLeft, Layers, Play } from 'lucide-react';
+import { ArrowLeft, Layers, Lock, Play } from 'lucide-react';
 import type { ExtendedSubtopicData, ExtendedSubtopicId } from '../data/unit2SubtopicsData';
 import { ImageWithFallback } from './ImageWithFallback';
 
@@ -10,6 +10,7 @@ interface UnitSubtopicHubProps {
   hoursBanner?: string;
   subtopics: ExtendedSubtopicData[];
   doneFlags: Record<string, boolean>;
+  lockedActivityIds?: Record<string, boolean>;
   overviewPackTitle: string;
   overviewPackDescription: string;
   onSelectSubtopic: (id: ExtendedSubtopicId) => void;
@@ -27,6 +28,7 @@ export function UnitSubtopicHub({
   hoursBanner = '30 Curricular Hours · 4 Hours per Class Day',
   subtopics,
   doneFlags,
+  lockedActivityIds = {},
   overviewPackTitle,
   overviewPackDescription,
   onSelectSubtopic,
@@ -97,14 +99,21 @@ export function UnitSubtopicHub({
                   <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-slate-800">
                     <div className="h-full rounded-full bg-teal-600 transition-all dark:bg-teal-400" style={{ width: `${pct}%` }} />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onSelectSubtopic(sub.id)}
-                    className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white transition hover:bg-teal-800 dark:bg-teal-500 dark:text-slate-950"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    <span>Open {sub.hours}h Practice</span>
-                  </button>
+                  {lockedActivityIds[sub.id] ? (
+                    <div className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                      <Lock className="h-4 w-4" />
+                      <span>Bloqueada por el docente</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onSelectSubtopic(sub.id)}
+                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white transition hover:bg-teal-800 dark:bg-teal-500 dark:text-slate-950"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      <span>Open {sub.hours}h Practice</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </article>

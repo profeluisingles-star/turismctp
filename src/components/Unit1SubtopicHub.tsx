@@ -1,4 +1,4 @@
-import { ArrowLeft, Building2, Headphones, Mail, Phone, Play } from 'lucide-react';
+import { ArrowLeft, Building2, Headphones, Lock, Mail, Phone, Play } from 'lucide-react';
 import { UNIT1_SUBTOPIC_ORDER, UNIT1_SUBTOPICS } from '../data/unit1SubtopicsData';
 import type { Unit1SubtopicId } from '../data/unit1SubtopicsData';
 import { REQUIRED_PROGRESS_KEYS } from '../utils/storage';
@@ -8,6 +8,7 @@ export type Unit1Selection = 'hub' | Unit1SubtopicId | 'core';
 
 interface Unit1SubtopicHubProps {
   doneFlags: Record<string, boolean>;
+  lockedActivityIds?: Record<string, boolean>;
   onSelect: (target: Unit1SubtopicId | 'core') => void;
   onBackToGrade: () => void;
 }
@@ -22,6 +23,7 @@ const SUB_ICONS = {
 
 export function Unit1SubtopicHub({
   doneFlags,
+  lockedActivityIds = {},
   onSelect,
   onBackToGrade,
 }: Unit1SubtopicHubProps) {
@@ -107,14 +109,21 @@ export function Unit1SubtopicHub({
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onSelect(sub.id)}
-                    className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white transition hover:bg-teal-800 dark:bg-teal-500 dark:text-slate-950"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    <span>Open 10h Practice</span>
-                  </button>
+                  {lockedActivityIds[id] ? (
+                    <div className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                      <Lock className="h-4 w-4" />
+                      <span>Bloqueada por el docente</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onSelect(sub.id)}
+                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white transition hover:bg-teal-800 dark:bg-teal-500 dark:text-slate-950"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      <span>Open 10h Practice</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </article>

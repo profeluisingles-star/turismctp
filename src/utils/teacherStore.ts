@@ -72,12 +72,20 @@ export interface AcademicCalendarConfig {
   extraBreaks: CalendarBreak[];
 }
 
+export interface StudentProgressSnapshot {
+  done: Record<string, boolean>;
+  masteredWords: Record<string, boolean>;
+  updatedAt: string;
+}
+
 export interface TeacherState {
   activePeriod: string;
   periods: string[];
   groups: string[];
   weights: MepWeights;
   lockedUnitIds: Record<string, boolean>;
+  lockedActivityIds: Record<string, boolean>;
+  studentProgress: Record<string, StudentProgressSnapshot>;
   students: StudentRecord[];
   calendar: AcademicCalendarConfig;
 }
@@ -187,17 +195,17 @@ export function formatBreakDates(b: CalendarBreak): string {
 
 const STORAGE_KEY = 'tea_teacher_state_v1';
 
-export function generateAccessCode16(): string {
+export function generateAccessCode5(existingCodes: string[] = []): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const parts: string[] = [];
-  for (let p = 0; p < 4; p++) {
-    let chunk = '';
-    for (let i = 0; i < 4; i++) {
-      chunk += chars[Math.floor(Math.random() * chars.length)];
+  const taken = new Set(existingCodes.map((c) => c.replace(/[^A-Z0-9]/gi, '').toUpperCase()));
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let code = '';
+    for (let i = 0; i < 5; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
     }
-    parts.push(chunk);
+    if (!taken.has(code)) return code;
   }
-  return parts.join('-');
+  return Date.now().toString(36).slice(-5).toUpperCase();
 }
 
 export function createDefaultAccommodations(): StudentAccommodations {
@@ -219,6 +227,8 @@ export function createDefaultTeacherState(): TeacherState {
     groups: ['10-1', '11-1', '12-1'],
     weights: { ...MEP_DEFAULT_WEIGHTS },
     lockedUnitIds: {},
+    lockedActivityIds: {},
+    studentProgress: {},
     students: [],
     calendar: createDefaultCalendar(),
   };
@@ -247,6 +257,8 @@ export function loadTeacherState(): TeacherState {
       ...parsed,
       weights: { ...base.weights, ...(parsed.weights ?? {}) },
       lockedUnitIds: parsed.lockedUnitIds ?? {},
+      lockedActivityIds: parsed.lockedActivityIds ?? {},
+      studentProgress: parsed.studentProgress ?? {},
       groups: Array.isArray(parsed.groups) && parsed.groups.length ? parsed.groups : base.groups,
       periods: Array.isArray(parsed.periods) && parsed.periods.length ? parsed.periods : base.periods,
       students: Array.isArray(parsed.students) ? parsed.students : [],
