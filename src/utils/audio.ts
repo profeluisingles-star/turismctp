@@ -34,18 +34,18 @@ function pickVoiceForLabel(label: string, explicitVoice?: NeuralVoiceName): Neur
   return 'Kore';
 }
 
-function splitLongText(text: string, maxLen = 2200): string[] {
+function splitLongText(text: string, maxLen = 520): string[] {
   const clean = text.trim();
-  if (clean.length <= maxLen) return [clean];
-  const sentences = clean.match(/[^.!?]+[.!?]*\s*/g) || [clean];
+  if (clean.length <= 240) return [clean];
+  const sentences = clean.split(/(?<=[.!?])\s+(?=[A-Z0-9“"'])/);
   const chunks: string[] = [];
   let current = '';
   for (const s of sentences) {
-    if ((current + s).length > maxLen && current) {
+    if (current && current.length + s.length > (chunks.length ? maxLen : 170) && !/(?:\b(?:Mr|Mrs|Ms|Dr)|[ap]\.m|\b[ap])\.\s*$/i.test(current)) {
       chunks.push(current.trim());
       current = s;
     } else {
-      current += s;
+      current += (current ? ' ' : '') + s;
     }
   }
   if (current.trim()) chunks.push(current.trim());
@@ -55,7 +55,6 @@ function splitLongText(text: string, maxLen = 2200): string[] {
 class AcademyAudioEngine {
   private audio: HTMLAudioElement;
   private runToken = 0;
-  private abortController: AbortController | null = null;
   private listeners = new Set<Listener>();
   private urlCache = new Map<string, string>();
   private state: AudioState = {
@@ -105,10 +104,6 @@ class AcademyAudioEngine {
 
   stop(): void {
     this.runToken++;
-    if (this.abortController) {
-      this.abortController.abort();
-      this.abortController = null;
-    }
     try {
       this.audio.pause();
       this.audio.currentTime = 0;
@@ -172,65 +167,65 @@ class AcademyAudioEngine {
     });
   }
 
-  private async fetchNeuralAudioUrl(
-    text: string,
-    voice: NeuralVoiceName,
-    style: string,
-    token: number
-  ): Promise<{ url?: string; error?: string; aborted?: boolean }> {
-    const cacheKey = `${voice}|${style}|${text}`;
-    const cached = this.getCachedUrl(cacheKey);
-    if (cached) return { url: cached };
+  private pending = new Map<string, Promise<{url?: string; error?: string}>>();
+  private readonly defaultStyle = 'Warm, natural, clear English hospitality teacher speaking smoothly at a natural human pace';
 
+  private fetchNeuralAudioUrl(text: string, voice: NeuralVoiceName, style: string, _token: number) {
+    const key = JSON.stringify([voice, style, text]);
+    const url = this.getCachedUrl(key);
+    if (url) return Promise.resolve({url, error: undefined});
+    const active = this.pending.get(key);
+    if (active) return active;
+    const job = this.loadVoice(text, voice, style, key).finally(() => this.pending.delete(key));
+    this.pending.set(key, job);
+    return job;
+  }
+
+  // Warm only the beginning of the visible lesson, then stay one line ahead.
+  prepare(text: string, label: string, voice?: NeuralVoiceName, style?: string) {
+    const first = splitLongText(text.trim())[0];
+    if (!first || this.pending.size >= 2) return;
+    void this.fetchNeuralAudioUrl(first, pickVoiceForLabel(label, voice), style || this.defaultStyle, this.runToken);
+  }
+
+  private async loadVoice(text: string, voice: NeuralVoiceName, style: string, key: string): Promise<{url?: string; error?: string}> {
     const controller = new AbortController();
-    this.abortController = controller;
-
+    const timer = setTimeout(() => controller.abort(), 30000);
     try {
-      const res = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, voice, style }),
-        signal: controller.signal,
-      });
-
-      if (token !== this.runToken) return { aborted: true };
-
-      if (!res.ok) {
-        let message = 'No se pudo cargar la voz natural en este momento.';
-        try {
-          const data = (await res.json()) as { error?: string; detail?: string };
-          if (data?.error) {
-            message = data.detail ? `${data.error} (${data.detail})` : data.error;
-          }
-        } catch {
-          // keep default message
+      let cache: Cache | undefined;
+      let id = '';
+      let blob: Blob | undefined;
+      try {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+        id = location.origin + '/lesson-audio/' + Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
+        cache = await caches.open('tourism-voice-v1');
+        const saved = await cache.match(id);
+        if (saved && Date.now() - Number(saved.headers.get('X-Saved')) < 7 * 86400000) blob = await saved.blob();
+      } catch { /* Private browsing: keep the in-memory cache. */ }
+      if (!blob?.size) {
+        const res = await fetch('/api/tts', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({text, voice, style}), signal:controller.signal
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(()=>null);
+          return {error:data?.error || 'No se pudo cargar la voz natural. Intente de nuevo.'};
         }
-        return { error: message };
+        blob = await res.blob();
+        if (!blob.size || !blob.type.startsWith('audio/')) return {error:'El servicio no devolvió audio.'};
+        if (cache && id && blob.size < 2000000) {
+          const store = cache;
+          void store.put(id, new Response(blob, {headers:{'X-Saved':String(Date.now())}})).then(async () => {
+            const keys = await store.keys();
+            for (const k of keys.slice(0, Math.max(0,keys.length-100))) await store.delete(k);
+          }).catch(()=>{});
+        }
       }
-
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (!contentType.startsWith('audio/')) {
-        return {
-          error:
-            'El servidor de voz natural aún no está activo en Netlify. Revise GEMINI_API_KEY y vuelva a desplegar.',
-        };
-      }
-
-      const blob = await res.blob();
-      if (token !== this.runToken) return { aborted: true };
-      const objectUrl = URL.createObjectURL(blob);
-      this.setCachedUrl(cacheKey, objectUrl);
-      return { url: objectUrl };
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError' || token !== this.runToken) {
-        return { aborted: true };
-      }
-      return { error: 'Sin conexión para cargar el audio con voz natural. Verifique su red.' };
-    } finally {
-      if (this.abortController === controller) {
-        this.abortController = null;
-      }
-    }
+      const url = URL.createObjectURL(blob);
+      this.setCachedUrl(key,url);
+      return {url};
+    } catch { return {error:'No se pudo cargar el audio. Revise la conexión e intente de nuevo.'}; }
+    finally { clearTimeout(timer); }
   }
 
   private async playNeuralText(
@@ -241,20 +236,19 @@ class AcademyAudioEngine {
     style?: string
   ): Promise<{ ok: boolean; error?: string }> {
     const chosenVoice = pickVoiceForLabel(label, voice);
-    const chosenStyle =
-      style ||
-      'Warm, natural, clear English hospitality teacher speaking smoothly at a natural human pace';
+    const chosenStyle = style || this.defaultStyle;
     const chunks = splitLongText(text);
 
     for (let i = 0; i < chunks.length; i++) {
       if (token !== this.runToken) return { ok: false };
       this.emit({ isLoading: true, isPlaying: false, mode: 'neural', error: null });
       const fetched = await this.fetchNeuralAudioUrl(chunks[i], chosenVoice, chosenStyle, token);
-      if (fetched.aborted || token !== this.runToken) return { ok: false };
+      if (token !== this.runToken) return { ok: false };
       if (!fetched.url) {
         return { ok: false, error: fetched.error || 'No se pudo reproducir la voz natural.' };
       }
       this.emit({ isLoading: false, isPlaying: true, mode: 'neural', error: null });
+      if (chunks[i+1]) this.prepare(chunks[i+1], label, chosenVoice, chosenStyle);
       const ok = await this.playAudioSrc(fetched.url, token);
       if (!ok || token !== this.runToken) return { ok: false };
     }
@@ -345,6 +339,8 @@ class AcademyAudioEngine {
       if (token !== this.runToken) return;
       const item = items[i];
       onStep?.(i);
+      const next = items[i+1];
+      if (next && !next.url) this.prepare(next.fallbackText, next.label, next.voice, next.style);
 
       let ok = false;
       if (item.url) {
