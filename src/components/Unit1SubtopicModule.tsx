@@ -105,6 +105,22 @@ export function Unit1SubtopicModule({
 
   const activeDialogue = data.dialogues[dlgIdx] ?? data.dialogues[0];
   const activeDictTerm = data.vocab[dictIdx % data.vocab.length];
+  // Give the student time to settle on a tab before requesting its first clips.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (document.hidden) return;
+      if (tab === '10h Plan') {
+        data.grammarExamples.slice(0, 2).forEach(ex => audioEngine.prepare(ex, 'Grammar example'));
+      } else if (tab === 'Dialogues') {
+        activeDialogue.lines.slice(0, 2).forEach(line => audioEngine.prepare(line.text, line.speaker));
+      } else if (tab === 'Vocabulary') {
+        vocabItems.slice(0, 2).forEach(item => audioEngine.prepare(item.en + '. ' + item.example, item.en));
+      } else if (tab === 'Reading') {
+        audioEngine.prepare(data.reading.passage, data.reading.title);
+      }
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, [tab, data, activeDialogue, vocabItems]);
   const readingScore = data.reading.questions.filter((q) => readingAnswers[q.id] === q.answerIndex).length;
   const quizScore = data.quiz.filter((q) => quizAnswers[q.id] === q.answerIndex).length;
   const masteredCount = data.vocab.filter((v) => masteredWords[v.id]).length;
@@ -211,7 +227,7 @@ export function Unit1SubtopicModule({
             <div className="h-full rounded-full bg-teal-600 transition-all dark:bg-teal-400" style={{ width: `${progressPct}%` }} />
           </div>
           <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
-            Sub-topic audio uses device voice practice · For the 85 studio MP3 recordings, open the Studio Pack in Unit 1 Hub.
+            Natural English audio · Frequently used clips are saved on this device · For the 85 studio MP3 recordings, open the Studio Pack in Unit 1 Hub.
           </p>
         </div>
       </section>
@@ -393,7 +409,7 @@ export function Unit1SubtopicModule({
           </div>
 
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-            {vocabItems.map((item) => {
+            {vocabItems.map((item, audioIndex) => {
               const mastered = Boolean(masteredWords[item.id]);
               return (
                 <article
@@ -424,6 +440,8 @@ export function Unit1SubtopicModule({
                             label: item.en,
                             fallbackText: `${item.en}. ${item.example}`,
                           });
+                          const following = vocabItems[audioIndex + 1];
+                          if (following) audioEngine.prepare(following.en + '. ' + following.example, following.en);
                           onMarkProgress(`${data.prefix}_vocab`);
                         }}
                         aria-label={`Listen to ${item.en}`}
@@ -540,6 +558,8 @@ export function Unit1SubtopicModule({
                           label: line.speaker,
                           fallbackText: line.text,
                         });
+                        const nextLine = activeDialogue.lines[idx + 1];
+                        if (nextLine) audioEngine.prepare(nextLine.text, nextLine.speaker);
                         onMarkProgress(`${data.prefix}_dlg`);
                       }}
                       className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-white px-2.5 text-xs font-semibold text-teal-800 dark:bg-slate-800 dark:text-teal-300"
@@ -707,7 +727,7 @@ export function Unit1SubtopicModule({
                 className="mt-4 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700/10 px-4 text-sm font-semibold text-teal-800 hover:bg-teal-700/20 dark:bg-teal-400/15 dark:text-teal-300"
               >
                 <Volume2 className="h-4 w-4" />
-                <span>Play term (device voice)</span>
+                <span>Play term</span>
               </button>
 
               <form
