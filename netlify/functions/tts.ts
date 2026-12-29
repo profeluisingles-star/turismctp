@@ -4,25 +4,39 @@ const ALLOWED_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
 const MAX_TEXT_LENGTH = 2500;
 const MAX_CACHE_ENTRIES = 60;
 const MAX_CACHE_BYTES = 16 * 1024 * 1024;
+const DIRECT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/';
 
 let cachedClientKey = '';
 let cachedAudioAi: GoogleGenAI | null = null;
 
-function readCleanApiKey(): string {
-  const raw = process.env.GEMINI_API_KEY || '';
-  return raw.trim().replace(/^["']+|["']+$/g, '');
+function cleanKey(raw: string | undefined): string {
+  return (raw || '').trim().replace(/^["']+|["']+$/g, '');
+}
+
+function readApiKey(): { apiKey: string; isDirectGoogleKey: boolean } {
+  // Prioritize GOOGLE_TTS_API_KEY / GOOGLE_API_KEY so Netlify AI Gateway never overrides it.
+  const ttsKey = cleanKey(process.env.GOOGLE_TTS_API_KEY);
+  if (ttsKey) return { apiKey: ttsKey, isDirectGoogleKey: ttsKey.startsWith('AIza') || ttsKey.startsWith('AQ.') };
+
+  const googleKey = cleanKey(process.env.GOOGLE_API_KEY);
+  if (googleKey) return { apiKey: googleKey, isDirectGoogleKey: googleKey.startsWith('AIza') || googleKey.startsWith('AQ.') };
+
+  const geminiKey = cleanKey(process.env.GEMINI_API_KEY);
+  return { apiKey: geminiKey, isDirectGoogleKey: geminiKey.startsWith('AIza') || geminiKey.startsWith('AQ.') };
 }
 
 // Module-scope lazy v1beta audio client reused across warm invocations.
-function getAudioAi(apiKey: string): GoogleGenAI {
-  if (cachedAudioAi && cachedClientKey === apiKey) {
+function getAudioAi(apiKey: string, isDirectGoogleKey: boolean): GoogleGenAI {
+  const cacheTag = `${apiKey}:${isDirectGoogleKey ? 'direct' : 'env'}`;
+  if (cachedAudioAi && cachedClientKey === cacheTag) {
     return cachedAudioAi;
   }
-  cachedClientKey = apiKey;
+  cachedClientKey = cacheTag;
   cachedAudioAi = new GoogleGenAI({
     apiKey,
     apiVersion: 'v1beta',
     httpOptions: {
+      ...(isDirectGoogleKey ? { baseUrl: DIRECT_GEMINI_BASE_URL } : {}),
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -85,7 +99,7 @@ function scrubSecrets(text: string): string {
 function extractStatusAndMessage(err: unknown): {
   status: number;
   message: string;
-  detail: string;
+  detail?: string;
 } {
   const record = err as {
     name?: string;
@@ -101,9 +115,17 @@ function extractStatusAndMessage(err: unknown): {
   const name = typeof record?.name === 'string' ? record.name : 'Error';
   const rawMsg = typeof record?.message === 'string' ? record.message : 'TTS generation failed.';
   const rawBody = typeof record?.body === 'string' ? record.body : '';
+  const combined = `${rawMsg} ${rawBody}`;
   const detail = scrubSecrets(`${name} (${status}): ${rawMsg}${rawBody ? ` | ${rawBody}` : ''}`);
 
-  if (status === 429 || /RESOURCE_EXHAUSTED/i.test(rawMsg + rawBody)) {
+  if (/unable to find suitable provider/i.test(combined)) {
+    return {
+      status: 502,
+      message:
+        'Netlify AI Gateway no admite voz natural (TTS). Agregue su propia clave de Google AI Studio como GOOGLE_TTS_API_KEY en Netlify (Environment variables) y vuelva a desplegar.',
+    };
+  }
+  if (status === 429 || /RESOURCE_EXHAUSTED/i.test(combined)) {
     return {
       status: 429,
       message: 'Límite de cuota alcanzado temporalmente para voz natural. Intente en unos segundos.',
@@ -113,12 +135,12 @@ function extractStatusAndMessage(err: unknown): {
   if (
     status === 401 ||
     status === 403 ||
-    /API_KEY_INVALID|PERMISSION_DENIED|invalid header/i.test(rawMsg + rawBody)
+    /API_KEY_INVALID|PERMISSION_DENIED|invalid header/i.test(combined)
   ) {
     return {
       status: 403,
       message:
-        'Clave de voz natural no autorizada o con formato inválido en Netlify. Revise GEMINI_API_KEY sin espacios ni comillas.',
+        'Clave de voz natural no autorizada o con formato inválido en Netlify. Revise GOOGLE_TTS_API_KEY / GEMINI_API_KEY sin espacios ni comillas.',
       detail,
     };
   }
@@ -155,11 +177,12 @@ function extractAudioBase64(interaction: {
 
 async function synthesizeNaturalSpeech(
   apiKey: string,
+  isDirectGoogleKey: boolean,
   text: string,
   voice: string,
   style: string
 ): Promise<Buffer> {
-  const audioAi = getAudioAi(apiKey);
+  const audioAi = getAudioAi(apiKey, isDirectGoogleKey);
   if (typeof audioAi?.interactions?.create !== 'function') {
     throw new Error('SDK interactions.create is unavailable in this runtime.');
   }
@@ -229,12 +252,12 @@ export default async function handler(req: Request): Promise<Response> {
     return jsonResponse({ error: 'Método no permitido. Use POST.' }, 405);
   }
 
-  const apiKey = readCleanApiKey();
+  const { apiKey, isDirectGoogleKey } = readApiKey();
   if (!apiKey) {
     return jsonResponse(
       {
         error:
-          'Falta configurar GEMINI_API_KEY en Netlify (Site configuration > Environment variables) y volver a desplegar.',
+          'Falta configurar GOOGLE_TTS_API_KEY (o GEMINI_API_KEY) en Netlify (Environment variables) y volver a desplegar.',
       },
       503
     );
@@ -276,7 +299,7 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   try {
-    const wavBuffer = await synthesizeNaturalSpeech(apiKey, text, voice, style);
+    const wavBuffer = await synthesizeNaturalSpeech(apiKey, isDirectGoogleKey, text, voice, style);
     setCachedWav(cacheKey, wavBuffer);
     return new Response(new Uint8Array(wavBuffer), {
       status: 200,
@@ -288,7 +311,7 @@ export default async function handler(req: Request): Promise<Response> {
     });
   } catch (err) {
     const { status, message, detail } = extractStatusAndMessage(err);
-    console.error('[netlify/tts]', detail);
-    return jsonResponse({ error: message, detail }, status);
+    console.error('[netlify/tts]', detail ?? message);
+    return jsonResponse(detail ? { error: message, detail } : { error: message }, status);
   }
 }
