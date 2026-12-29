@@ -5,16 +5,31 @@ const MAX_TEXT_LENGTH = 2500;
 const MAX_CACHE_ENTRIES = 60;
 const MAX_CACHE_BYTES = 16 * 1024 * 1024;
 
-// Module-scope v1beta audio client reused across warm Netlify Function invocations.
-const audioAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  apiVersion: 'v1beta',
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
+let cachedClientKey = '';
+let cachedAudioAi: GoogleGenAI | null = null;
+
+function readCleanApiKey(): string {
+  const raw = process.env.GEMINI_API_KEY || '';
+  return raw.trim().replace(/^["']+|["']+$/g, '');
+}
+
+// Module-scope lazy v1beta audio client reused across warm invocations.
+function getAudioAi(apiKey: string): GoogleGenAI {
+  if (cachedAudioAi && cachedClientKey === apiKey) {
+    return cachedAudioAi;
+  }
+  cachedClientKey = apiKey;
+  cachedAudioAi = new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
     },
-  },
-});
+  });
+  return cachedAudioAi;
+}
 
 const wavCache = new Map<string, Buffer>();
 let cachedBytes = 0;
@@ -58,34 +73,97 @@ function jsonResponse(body: Record<string, unknown>, status: number): Response {
   });
 }
 
-function extractStatusAndMessage(err: unknown): { status: number; message: string } {
-  const record = err as { status?: number; code?: number; message?: string } | null;
-  const rawStatus = Number(record?.status || record?.code || 500);
+function scrubSecrets(text: string): string {
+  return text
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]')
+    .replace(/key=[0-9A-Za-z_-]+/gi, 'key=[REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+}
+
+function extractStatusAndMessage(err: unknown): {
+  status: number;
+  message: string;
+  detail: string;
+} {
+  const record = err as {
+    name?: string;
+    status?: number;
+    statusCode?: number;
+    code?: number;
+    message?: string;
+    body?: string;
+  } | null;
+
+  const rawStatus = Number(record?.status || record?.statusCode || record?.code || 500);
   const status = rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
+  const name = typeof record?.name === 'string' ? record.name : 'Error';
   const rawMsg = typeof record?.message === 'string' ? record.message : 'TTS generation failed.';
-  if (status === 429 || /RESOURCE_EXHAUSTED/i.test(rawMsg)) {
+  const rawBody = typeof record?.body === 'string' ? record.body : '';
+  const detail = scrubSecrets(`${name} (${status}): ${rawMsg}${rawBody ? ` | ${rawBody}` : ''}`);
+
+  if (status === 429 || /RESOURCE_EXHAUSTED/i.test(rawMsg + rawBody)) {
     return {
       status: 429,
       message: 'Límite de cuota alcanzado temporalmente para voz natural. Intente en unos segundos.',
+      detail,
     };
   }
-  if (status === 401 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(rawMsg)) {
+  if (
+    status === 401 ||
+    status === 403 ||
+    /API_KEY_INVALID|PERMISSION_DENIED|invalid header/i.test(rawMsg + rawBody)
+  ) {
     return {
       status: 403,
-      message: 'Clave de voz natural no autorizada en Netlify. Revise GEMINI_API_KEY en Environment variables.',
+      message:
+        'Clave de voz natural no autorizada o con formato inválido en Netlify. Revise GEMINI_API_KEY sin espacios ni comillas.',
+      detail,
     };
   }
   return {
     status,
-    message: 'No se pudo generar la voz natural en este momento. Intente nuevamente.',
+    message: `No se pudo generar la voz natural (${status}).`,
+    detail,
   };
 }
 
+function extractAudioBase64(interaction: {
+  output_audio?: { data?: string };
+  steps?: Array<{
+    type?: string;
+    content?: Array<{ type?: string; data?: string }>;
+  }>;
+}): string | null {
+  if (interaction.output_audio?.data) {
+    return interaction.output_audio.data;
+  }
+  if (Array.isArray(interaction.steps)) {
+    for (let i = interaction.steps.length - 1; i >= 0; i--) {
+      const step = interaction.steps[i];
+      if (!Array.isArray(step?.content)) continue;
+      for (const block of step.content) {
+        if (block?.type === 'audio' && typeof block.data === 'string' && block.data) {
+          return block.data;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 async function synthesizeNaturalSpeech(
+  apiKey: string,
   text: string,
   voice: string,
   style: string
 ): Promise<Buffer> {
+  const audioAi = getAudioAi(apiKey);
+  if (typeof audioAi?.interactions?.create !== 'function') {
+    throw new Error('SDK interactions.create is unavailable in this runtime.');
+  }
+
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -115,14 +193,23 @@ async function synthesizeNaturalSpeech(
         store: false,
       });
 
-      const audioData = interaction.output_audio?.data;
+      const audioData = extractAudioBase64(
+        interaction as {
+          output_audio?: { data?: string };
+          steps?: Array<{ type?: string; content?: Array<{ type?: string; data?: string }> }>;
+        }
+      );
       if (!audioData) {
         throw new Error('Empty audio payload returned by TTS model.');
       }
       return Buffer.from(audioData, 'base64');
     } catch (err) {
       lastError = err;
-      const status = Number((err as { status?: number })?.status || 0);
+      const status = Number(
+        (err as { status?: number; statusCode?: number })?.status ||
+          (err as { status?: number; statusCode?: number })?.statusCode ||
+          0
+      );
       const retryable = status === 500 || status === 502 || status === 503 || status === 504;
       if (attempt === 0 && retryable) {
         await new Promise((resolve) => setTimeout(resolve, 300));
@@ -141,7 +228,9 @@ export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') {
     return jsonResponse({ error: 'Método no permitido. Use POST.' }, 405);
   }
-  if (!process.env.GEMINI_API_KEY) {
+
+  const apiKey = readCleanApiKey();
+  if (!apiKey) {
     return jsonResponse(
       {
         error:
@@ -187,7 +276,7 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   try {
-    const wavBuffer = await synthesizeNaturalSpeech(text, voice, style);
+    const wavBuffer = await synthesizeNaturalSpeech(apiKey, text, voice, style);
     setCachedWav(cacheKey, wavBuffer);
     return new Response(new Uint8Array(wavBuffer), {
       status: 200,
@@ -198,7 +287,8 @@ export default async function handler(req: Request): Promise<Response> {
       },
     });
   } catch (err) {
-    const { status, message } = extractStatusAndMessage(err);
-    return jsonResponse({ error: message }, status);
+    const { status, message, detail } = extractStatusAndMessage(err);
+    console.error('[netlify/tts]', detail);
+    return jsonResponse({ error: message, detail }, status);
   }
 }

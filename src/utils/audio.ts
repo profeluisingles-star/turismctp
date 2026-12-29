@@ -198,8 +198,10 @@ class AcademyAudioEngine {
       if (!res.ok) {
         let message = 'No se pudo cargar la voz natural en este momento.';
         try {
-          const data = (await res.json()) as { error?: string };
-          if (data?.error) message = data.error;
+          const data = (await res.json()) as { error?: string; detail?: string };
+          if (data?.error) {
+            message = data.detail ? `${data.error} (${data.detail})` : data.error;
+          }
         } catch {
           // keep default message
         }
